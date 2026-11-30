@@ -1,0 +1,137 @@
+"""Speech recognition with Vosk: the model, the command grammar and the wake phrase.
+
+This file decides *what was said*; main.py decides what to do with it.
+
+Two recognizers do the work:
+  - a tiny one that only knows the wake phrase, fed all day (about 1% of one CPU core)
+  - a command one whose grammar is every sentence HOMEBASE understands (whole sentences are far
+    more accurate than loose words), used only after the wake phrase or a "listen" clap.
+Speech that isn't a known sentence (a question for the AI, a reminder message) is re-read by a
+third, grammar-free recognizer.
+"""
+from __future__ import annotations
+
+import json
+import queue
+import time
+from pathlib import Path
+
+from rapidfuzz import fuzz
+
+from .commands import grammar_phrases, parse, snap
+
+RATE = 16000
+BLOCK = 512          # 32 ms per block
+
+
+class Voice:
+    def __init__(self, model_path: Path, wake_phrase: str, max_seconds: float, q: queue.Queue,
+                 app_names: list[str], custom: dict[str, str], use_grammar: bool = True,
+                 reminders: bool = True, projects: bool = True, wake: bool = True):
+        from vosk import KaldiRecognizer, Model, SetLogLevel
+        SetLogLevel(-1)
+        if not model_path.exists():
+            raise SystemExit(f"Speech model not found at {model_path}. Run ./install.sh first.")
+        self.model = model = Model(str(model_path))
+        self.Rec = KaldiRecognizer
+        self.wake_phrase, self.max_seconds, self.q, self.custom = wake_phrase, max_seconds, q, custom
+        self.grammar: list[str] = []          # sentences we know, for snap()
+        self.command_grammar = None           # None = no grammar: free listening for commands too
+        if use_grammar:
+            known = lambda phrase: all(w == "[unk]" or model.vosk_model_find_word(w) >= 0
+                                       for w in phrase.split())
+            unknown = sorted({w for n in app_names for w in n.split() if not known(w)})
+            if unknown:   # brand names the model can't hear: give them a sound-alike in [aliases]
+                print(f"Speech model doesn't know: {', '.join(unknown)} (add sound-alike [aliases] if needed)")
+            phrases = grammar_phrases(app_names, list(custom), reminders, projects)
+            phrases = [p for p in dict.fromkeys(phrases) if known(p)]
+            self.grammar = [p for p in phrases if "[unk]" not in p]
+            # The same sentences after the wake phrase, so "hey mini what time is it" is read in one go.
+            woken = [f"{wake_phrase} {p}" for p in phrases] if wake else []
+            self.command_grammar = json.dumps(phrases + woken + ["[unk]"])
+
+    def new_wake(self):
+        rec = self.Rec(self.model, RATE, json.dumps([self.wake_phrase, "[unk]"]))
+        rec.SetWords(True)                    # word start times: to cut audio at the wake phrase
+        return rec
+
+    def _command(self):
+        return (self.Rec(self.model, RATE, self.command_grammar) if self.command_grammar
+                else self.Rec(self.model, RATE))
+
+    def wake_start(self, result: dict) -> float | None:
+        """When the wake phrase began (seconds since the recognizer's last reset), or None."""
+        words = [w["word"] for w in result.get("result", [])]
+        wake = self.wake_phrase.split()
+        for i in range(len(words) - len(wake) + 1):
+            if words[i:i + len(wake)] == wake:
+                return result["result"][i]["start"]
+        return None
+
+    def listen(self, heard: list[bytes] | None = None, seconds: float | None = None) -> tuple[str, list[bytes]]:
+        """Reads `heard` (audio we already have), then the mic, until a sentence with a command in
+        it ends, or `seconds` (default max_seconds) pass. A sentence that is only the wake phrase keeps it listening.
+        Returns (command or "" or "[unk]", all audio read)."""
+        rec = self._command()
+        audio = list(heard or [])
+        for chunk in audio:
+            if rec.AcceptWaveform(chunk) and (text := self.heard_command(json.loads(rec.Result())["text"])):
+                return text, audio
+        deadline = time.time() + (seconds or self.max_seconds)
+        while time.time() < deadline:
+            try:
+                data = bytes(self.q.get(timeout=0.5))
+            except queue.Empty:
+                continue
+            audio.append(data)
+            if rec.AcceptWaveform(data) and (text := self.heard_command(json.loads(rec.Result())["text"])):
+                return text, audio
+        return self.heard_command(json.loads(rec.FinalResult())["text"]), audio
+
+    def heard_command(self, raw: str) -> str:
+        """A recognizer result -> the command, "" (nothing yet: silence or only the wake phrase),
+        or "[unk]" (you said something, but not a command HOMEBASE knows)."""
+        if text := self.strip_wake(raw):
+            if not self.grammar:              # free listening: take it as it is
+                return text
+            text = snap(text, self.grammar)
+            # The grammar forces any speech into its own words ("how tall is the eiffel tower" ->
+            # "how tool is the"). Only trust it if that's a sentence we know or a real command.
+            if text in self.grammar or not parse(text, self.custom).fallback:
+                return text
+            return "[unk]"
+        i = f" {raw} ".find(f" {self.wake_phrase} ")
+        rest = raw[i + len(self.wake_phrase):] if i >= 0 else raw
+        return "[unk]" if "[unk]" in rest else ""
+
+    def finish_sentence(self, audio: list[bytes]) -> str:
+        """Transcribe `audio` without a grammar and keep reading the mic while you're still
+        talking: the command grammar can stop at a short pause halfway a reminder message."""
+        rec = self.Rec(self.model, RATE)
+        parts = []
+        for chunk in audio:
+            if rec.AcceptWaveform(chunk):
+                parts.append(json.loads(rec.Result())["text"])
+        deadline = time.time() + self.max_seconds
+        while json.loads(rec.PartialResult()).get("partial") and time.time() < deadline:   # mid-sentence
+            try:
+                data = bytes(self.q.get(timeout=0.5))
+            except queue.Empty:
+                continue
+            if rec.AcceptWaveform(data):
+                parts.append(json.loads(rec.Result())["text"])
+        parts.append(json.loads(rec.FinalResult())["text"])
+        return " ".join(" ".join(parts).split())
+
+    def drop_wake(self, text: str) -> str:
+        """Free transcription may spell the wake phrase oddly ("hey many"): drop it if it's close."""
+        words, n = text.split(), len(self.wake_phrase.split())
+        if len(words) >= n and fuzz.ratio(" ".join(words[:n]), self.wake_phrase) >= 60:
+            words = words[n:]
+        return " ".join(words)
+
+    def strip_wake(self, text: str) -> str:
+        """'[unk] hey mini what time is it' -> 'what time is it'"""
+        text = " ".join(text.replace("[unk]", " ").split())
+        i = f" {text} ".find(f" {self.wake_phrase} ")
+        return text[i + len(self.wake_phrase):].strip() if i >= 0 else text

@@ -4,6 +4,7 @@
 
 [assistant]
 name = "Mini"
+owner = ""              # your name, for the panel's greeting (put it in config.local.toml)
 # Voice engine: "auto"  = Piper if installed (it is by default), otherwise say
 #               "piper" = natural neural voice, offline (~100 MB, installed by ./install.sh)
 #               "say"   = built-in macOS voices (lightest; ./install.sh --no-piper skips Piper)
@@ -103,8 +104,9 @@ model = "deepseek-flash"     # or "deepseek-v4-pro": smarter, slower
 # Which mic to use: part of its name, e.g. "MacBook" or "USB". Empty = the Mac's default
 # input (careful: AirPods become the default when they connect). Names: ./run.sh --mics
 device = ""
-# How long to wait for a voice command after the double clap
-max_seconds = 6
+# How long to wait for your command after "hey mini" (or a "listen" clap). If nothing usable
+# comes, HOMEBASE asks you to say it again and waits this long once more.
+max_seconds = 8
 model_path = "models/vosk-model-small-en-us-0.15"
 # Restrict speech recognition to command words + your app names (much more accurate)
 use_grammar = true

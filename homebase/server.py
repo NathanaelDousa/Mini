@@ -1,11 +1,17 @@
-"""Tiny local HTTP endpoint so other things can run commands: Stream Deck, scripts, a phone page.
+"""Tiny local HTTP endpoint: the web panel, the menu bar app, Stream Deck and scripts use it.
 
-  POST /do   Content-Type: application/json   {"text": "work mode"}
-  ->   {"heard": "work mode", "action": "custom", "target": "work"}
+  GET  /          the web panel (one HTML file)
+  GET  /status    {"paused": false, "commands": [...], "reminders": [...], "recent": [...], ...}
+  POST /do        {"text": "work mode"}  -> {"heard": "work mode", "action": "custom", "target": "work"}
+  POST /pause     {"paused": true}       -> turns the microphone off (and back on)
+  GET  /settings  what the panel may edit (API keys only as "saved or not")
+  POST /settings  {"settings": {...}, "commands": {...}} -> saved to config.local.toml, restarts
+  POST /reminders/delete {"id": "..."}   POST /key {"provider": "deepseek", "key": "..."}
 
-Safety: by default it only listens on this Mac (127.0.0.1). Requiring a JSON body and checking
-the Host header stop websites in your browser from sending commands to it. If you open it to
-other devices (e.g. your phone over Tailscale), a token is required.
+Safety: by default it only listens on this Mac (127.0.0.1). Checking the Host header stops
+websites from reaching it through DNS tricks, and requiring a JSON body for changes stops
+them from sending commands through your browser. If you open it to other devices (e.g. your
+phone over Tailscale), a token is required on every request except the panel page itself.
 """
 from __future__ import annotations
 
@@ -13,8 +19,12 @@ import hmac
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import ai
 
 LOCAL = {"127.0.0.1", "localhost", "::1"}
+PANEL = Path(__file__).with_name("panel.html")
 
 
 def client_host(host: str) -> str:
@@ -22,37 +32,78 @@ def client_host(host: str) -> str:
     return "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
 
 
-def start(handle, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> ThreadingHTTPServer:
-    """Serve in a background thread. `handle(text)` runs a command and returns an Intent."""
+def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> ThreadingHTTPServer:
+    """Serve in a background thread. `app` has handle(text) -> Intent, status() -> dict and
+    set_paused(bool)."""
     if host not in LOCAL and not token:
         raise SystemExit("[http] host is reachable from other devices, so set a token in config.toml.")
 
     class Handler(BaseHTTPRequestHandler):
-        def do_POST(self):
-            if self.path != "/do":
-                return self.reply(404, {"error": "use POST /do"})
-            # A browser page can't fake these without a CORS preflight, which we never answer.
-            if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
-                return self.reply(415, {"error": "send JSON: {\"text\": \"...\"}"})
+        def refused(self, api: bool = True) -> bool:
+            """Sends an error and returns True if this request isn't allowed."""
             # Blocks DNS-rebinding (evil.com resolving to 127.0.0.1) when we only listen locally.
             if host in LOCAL and self.headers.get("Host", "").rsplit(":", 1)[0].strip("[]") not in LOCAL:
-                return self.reply(403, {"error": "bad Host"})
-            if token and not hmac.compare_digest(self.headers.get("X-Homebase-Token", ""), token):
-                return self.reply(401, {"error": "bad or missing X-Homebase-Token"})
+                self.reply(403, {"error": "bad Host"})
+                return True
+            if api and token and not hmac.compare_digest(self.headers.get("X-Homebase-Token", ""), token):
+                self.reply(401, {"error": "bad or missing X-Homebase-Token"})
+                return True
+            return False
+
+        def do_GET(self):
+            path = self.path.split("?")[0]          # "/?token=..." is still the panel
+            if path in ("/", "/index.html"):
+                if not self.refused(api=False):
+                    self.reply(200, PANEL.read_bytes(), "text/html; charset=utf-8")
+            elif path == "/status":
+                if not self.refused():
+                    self.reply(200, app.status())
+            elif path == "/settings":
+                if not self.refused():
+                    self.reply(200, app.settings())
+            else:
+                self.reply(404, {"error": "not found"})
+
+        def do_POST(self):
+            if self.path not in ("/do", "/pause", "/settings", "/reminders/delete", "/key"):
+                return self.reply(404, {"error": "unknown address"})
+            # A browser page can't send JSON to another site without a CORS preflight, which we
+            # never answer, so a website can't fire commands through your browser.
+            if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+                return self.reply(415, {"error": "send JSON"})
+            if self.refused():
+                return
             try:
                 length = min(int(self.headers.get("Content-Length", 0)), 10_000)
-                text = str(json.loads(self.rfile.read(length) or b"{}").get("text", "")).strip()
-            except (ValueError, AttributeError):
-                return self.reply(400, {"error": "body must be JSON like {\"text\": \"work mode\"}"})
+                body = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError
+            except ValueError:
+                return self.reply(400, {"error": "body must be a JSON object"})
+            if self.path == "/pause":
+                app.set_paused(bool(body.get("paused")))
+                return self.reply(200, {"paused": bool(body.get("paused"))})
+            if self.path == "/reminders/delete":
+                return self.reply(200, {"deleted": app.reminders.remove(str(body.get("id", "")))})
+            try:                                    # errors here are messages for the panel
+                if self.path == "/settings":
+                    app.save_settings(body)
+                    return self.reply(200, {"saved": True, "restarting": True})
+                if self.path == "/key":
+                    ai.store_key(str(body.get("provider", "")), str(body.get("key", "")))
+                    return self.reply(200, {"saved": True})
+            except ValueError as e:
+                return self.reply(400, {"error": str(e)})
+            text = str(body.get("text", "")).strip()
             if not text:
                 return self.reply(400, {"error": "empty text"})
-            intent = handle(text)
+            intent = app.handle(text)
             self.reply(200, {"heard": text, "action": intent.action, "target": intent.target})
 
-        def reply(self, code: int, body: dict) -> None:
-            data = json.dumps(body).encode()
+        def reply(self, code: int, body, content_type: str = "application/json") -> None:
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(code)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)

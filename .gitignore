@@ -6,3 +6,4 @@ homebase.log
 __pycache__/
 .DS_Store
 config.local.toml
+HOMEBASE.app/

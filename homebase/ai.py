@@ -43,6 +43,19 @@ def api_key(provider: str) -> str:
         return ""
 
 
+def store_key(provider: str, key: str) -> None:
+    """Save an API key in the macOS Keychain. It goes over stdin (`security -i`), so it never
+    shows up in the process list."""
+    if provider not in ENV_KEYS:
+        raise ValueError("unknown provider")
+    if not 10 <= len(key) <= 300 or any(c.isspace() or c in "\"'\\" for c in key):
+        raise ValueError("that doesn't look like an API key")
+    cmd = f'add-generic-password -U -a homebase -s {keychain_service(provider)} -w "{key}"\n'
+    out = subprocess.run(["security", "-i"], input=cmd, capture_output=True, text=True, timeout=10)
+    if out.returncode != 0 or out.stderr.strip():
+        raise ValueError("the Keychain didn't accept it")
+
+
 def ask(cfg: dict, system: str, text: str) -> dict | None:
     """Try each configured provider in order; {"command", "answer"} from the first that works."""
     for provider in cfg.get("providers", []):

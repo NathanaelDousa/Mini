@@ -25,11 +25,6 @@ TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50}
 UNITS = {"second": 1, "seconds": 1, "sec": 1, "secs": 1, "minute": 60, "minutes": 60, "min": 60,
          "mins": 60, "hour": 3600, "hours": 3600}
 
-REMINDER_VOCAB = set(ONES) | set(TENS) | set(UNITS) | set(
-    "remind me in at to for set timer and half quarter am pm o'clock oclock noon midnight "
-    "list my reminder reminders timers what are clear cancel delete all of".split())
-
-
 def words_to_number(words: list[str]) -> tuple[float | None, int]:
     """Read a number from the start of `words`. Returns (value, words used)."""
     if not words:
@@ -196,6 +191,15 @@ class ReminderStore:
             self.items = []
             self._save()
             return n
+
+    def remove(self, rid: str) -> bool:
+        with self.lock:
+            keep = [r for r in self.items if r.id != rid]
+            if len(keep) == len(self.items):
+                return False
+            self.items = keep
+            self._save()
+            return True
 
     def upcoming(self) -> list[Reminder]:
         with self.lock:

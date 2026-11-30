@@ -1,7 +1,24 @@
 #!/bin/bash
-# HOMEBASE installer for macOS (Apple Silicon). Run once: ./install.sh [--no-piper] [--claude]
+# HOMEBASE installer for macOS (Apple Silicon). Run once:
+#   ./install.sh [--terminal | --ui] [--no-piper] [--claude]
 set -e
 cd "$(dirname "$0")"
+
+# Terminal only, or with the UI (menu bar icon + web panel)? Asked once, unless a flag says it.
+UI=""
+[[ " $* " == *" --ui "* ]] && UI=yes
+[[ " $* " == *" --terminal "* ]] && UI=no
+if [ -z "$UI" ]; then
+  if [ -t 0 ]; then
+    echo "How do you want to use HOMEBASE?"
+    echo "  [u] with a menu bar icon + web panel (~12 MB extra RAM)"
+    echo "  [t] terminal only (lightest)"
+    read -r -p "Choose u or t [u]: " answer
+    [[ "$answer" =~ ^[tT] ]] && UI=no || UI=yes
+  else
+    UI=no                                  # not interactive (a script): keep it minimal
+  fi
+fi
 
 echo "▶ Checking Python..."
 if ! command -v python3 >/dev/null || ! python3 -c 'import sys; sys.exit(sys.version_info < (3,11))'; then
@@ -40,9 +57,15 @@ if [[ " $* " == *" --claude "* ]]; then
   ./.venv/bin/pip install anthropic -q
 fi
 
-chmod +x run.sh autostart.sh
+chmod +x run.sh autostart.sh ui/build.sh
+if [ "$UI" = yes ]; then
+  echo "▶ Building the menu bar app..."
+  ./ui/build.sh || echo "  Couldn't build it (needs: xcode-select --install). Try again later with ./ui/build.sh"
+fi
+
 echo
 echo "✅ Installed! Next steps:"
-echo "   1. ./run.sh --calibrate    (clap a few times, set the threshold in config.toml)"
+echo "   1. ./run.sh --calibrate    (clap, talk and type: shows what counts as a clap)"
 echo "   2. ./run.sh                (macOS will ask for microphone access: allow it)"
+[ "$UI" = yes ] && echo "      open HOMEBASE.app        (menu bar icon; the web panel is at http://127.0.0.1:8765)"
 echo "   3. ./autostart.sh on       (start automatically when you log in)"

@@ -33,7 +33,8 @@ Needs macOS and Python 3.11+ (`brew install python`, see https://brew.sh). A USB
 
 ```bash
 git clone <this repo> homebase && cd homebase
-./install.sh           # .venv + packages, the ~40 MB speech model and the ~100 MB Piper voice
+./install.sh           # asks: terminal only, or with the menu bar UI? Then sets everything up
+                       # (.venv, the ~40 MB speech model, the ~100 MB Piper voice)
 ```
 
 ## Use
@@ -77,6 +78,17 @@ Supported: **Claude**, **ChatGPT** and **DeepSeek** (Ollama, free and local, is 
 ```
 
 Only the *text* of what you said is sent to the AI company, never audio. Each question costs a fraction of a cent on your own account with that provider.
+
+## The UI: menu bar icon + web panel
+
+Choose it when `./install.sh` asks (or `./install.sh --ui`; `--terminal` skips it). Both are as light as possible:
+
+- **Menu bar icon** (∿): a tiny native app (one Swift file, ~110 KB, ~12 MB RAM). It shows whether HOMEBASE is listening, has a **Pause microphone** switch (the mic really closes, so macOS's orange dot goes away), your modes, upcoming reminders and "Type a command…". It does nothing itself; it talks to HOMEBASE.
+- **Web panel** at http://127.0.0.1:8765: one 6 KB HTML file served by HOMEBASE itself, with no extra packages. It has buttons for your modes, a command box, reminders and recent activity. It costs nothing while it's closed, and later it'll work from your phone too.
+
+The panel has five tabs: **Dashboard**, **Modes** (make, edit and delete modes, pick apps from the ones you have), **Reminders** (add and delete), **Activity**, and **Settings** (your name, voice, wake phrase, microphone, what claps do, every feature switch, and the AI: which providers, in which order, their models, and their API keys, which go straight into the macOS Keychain). Saving writes only what you changed to `config.local.toml`, then HOMEBASE restarts for a moment so everything takes effect. For safety, the panel can't create shell (`run`) commands or change the HTTP host/token; those stay in the config file.
+
+Rebuild the menu bar app any time with `./ui/build.sh`. `./autostart.sh on` starts it at login together with HOMEBASE.
 
 ## Trigger it from anything: Stream Deck, scripts, Shortcuts
 
@@ -149,7 +161,8 @@ How it's laid out (`homebase/`):
 - `clap.py`: clap detection · `commands.py`: sentence → intent (plain rules, no AI)
 - `apps.py`: finds and fuzzy-matches apps · `reminders.py`: reminder/timer parsing and storage
 - `schedule.py`: repeating announcements · `exports.py`: finished-render watcher · `projects.py`: new project folders
-- `ai.py`: optional AI providers · `server.py`: the local HTTP endpoint · `actions.py`: everything that touches macOS (the one file a Linux port would swap)
+- `voice.py`: speech recognition (wake word, grammar, listening) · `ai.py`: optional AI providers
+- `settings.py`: what the panel may change, checked and saved · `server.py`: the local HTTP endpoint · `panel.html`: the web panel · `ui/HomebaseMenu.swift`: the menu bar app · `actions.py`: everything that touches macOS (the one file a Linux port would swap)
 
 ## License
 

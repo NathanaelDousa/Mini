@@ -156,23 +156,47 @@ def post(port, body, headers):
 
 JSON = {"Content-Type": "application/json"}
 a = Assistant(load_config(), dry_run=True)
-srv = server.start(a.handle, port=0)
+srv = server.start(a, port=0)
 port = srv.server_address[1]
 check("http: runs a command", post(port, b'{"text": "work mode"}', JSON),
       (200, {"heard": "work mode", "action": "custom", "target": "work"}))
 check("http: refuses non-JSON (browser forms)", post(port, b'text=goodnight', {})[0], 415)
 check("http: refuses foreign Host (DNS rebinding)", post(port, b'{"text": "x"}', {**JSON, "Host": "evil.com"})[0], 403)
 check("http: refuses bad JSON", post(port, b'{nope', JSON)[0], 400)
+
+
+def get(port, path, headers=None):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}{path}",
+                                                           headers=headers or {})) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, b""
+
+
+code, body = get(port, "/status")
+st = json.loads(body)
+check("http: status lists commands and what was just heard",
+      (code, "work" in [c["name"] for c in st["commands"]], st["recent"][-1].get("said") is not None), (200, True, True))
+check("http: panel page is served", (get(port, "/")[0], b"<title>HOMEBASE</title>" in get(port, "/")[1]), (200, True))
+check("http: status refuses foreign Host", get(port, "/status", {"Host": "evil.com"})[0], 403)
+req = urllib.request.Request(f"http://127.0.0.1:{port}/pause", data=b'{"paused": true}', headers=JSON)
+urllib.request.urlopen(req).read()
+check("http: pause turns the mic off", (a.paused, json.loads(get(port, "/status")[1])["paused"]), (True, True))
+a.set_paused(False)
 check("--do sends to the running HOMEBASE", send({"http": {"port": port}}, "chill")["target"], "chill")
 srv.shutdown()
 
-srv = server.start(a.handle, port=0, token="s3cret")
+srv = server.start(a, port=0, token="s3cret")
 port = srv.server_address[1]
 check("http: token required when set", post(port, b'{"text": "chill"}', JSON)[0], 401)
 check("http: right token works", post(port, b'{"text": "chill"}', {**JSON, "X-Homebase-Token": "s3cret"})[0], 200)
+check("http: status needs the token too", get(port, "/status")[0], 401)
+check("http: the panel page itself doesn't", get(port, "/")[0], 200)
+check("http: panel opens with ?token=... (for other devices)", get(port, "/?token=s3cret")[0], 200)
 srv.shutdown()
 try:
-    server.start(a.handle, host="0.0.0.0", port=0)
+    server.start(a, host="0.0.0.0", port=0)
     check("http: open to network without token is refused", "started", "refused")
 except SystemExit:
     check("http: open to network without token is refused", "refused", "refused")
@@ -180,7 +204,6 @@ except SystemExit:
 # ── phase 1 + 2: music, disk, schedule, exports, projects ──
 from datetime import timedelta
 import os
-import time as _time
 
 from homebase.exports import ExportWatcher, spoken_name
 from homebase.projects import create_project
@@ -321,6 +344,74 @@ check("AI: OpenAI-style request (path, key, JSON mode, model)",
       ("/chat/completions", "Bearer sk-test", {"type": "json_object"}, "deepseek-chat"))
 check("AI: nothing configured -> None", ai.ask({"providers": ["openai"]}, "s", "t"), None)
 api.shutdown()
+
+# ── settings from the panel ──
+import tomllib
+
+from homebase import settings
+
+def refused(changes, rules=settings.EDITABLE):
+    try:
+        settings.check(changes, rules)
+        return False
+    except ValueError:
+        return True
+
+check("settings: AI order and model can be changed",
+      settings.check({"ai": {"providers": ["claude", "deepseek"], "deepseek": {"model": "deepseek-flash"}}}),
+      {"ai": {"providers": ["claude", "deepseek"], "deepseek": {"model": "deepseek-flash"}}})
+for bad, why in [({"http": {"token": "x"}}, "the HTTP token"), ({"http": {"host": "0.0.0.0"}}, "the HTTP host"),
+                 ({"features": {"ai": "yes"}}, "a non-boolean switch"), ({"ai": {"providers": ["evil"]}}, "an unknown provider"),
+                 ({"assistant": {"rate": 9999}}, "a silly speed"), ({"assistant": {"name": "a\nb"}}, "multi-line text"),
+                 ({"assistant": {"tts": "espeak"}}, "an unknown voice engine"), ({"listen": {"model_path": "/etc"}}, "the model path")]:
+    check(f"settings: refuses {why}", refused(bad), True)
+
+apps = AppIndex(["Spotify", "Brave Browser", "Adobe Premiere Pro 2026"]).resolve
+modes = settings.check_commands({"chill": {"say": "Relax.", "open": ["Spotify", "Adobe Premiere Pro"], "phrases": ["chill out"]},
+                                 "exports": {"say": "Here.", "open": [], "phrases": []}},
+                                {"exports": {"run": "open ~/Movies"}}, apps)
+check("modes: saved (fuzzy app names ok), and an existing `run` is kept", (modes["chill"]["open"], modes["exports"]["run"]),
+      (["Spotify", "Adobe Premiere Pro"], "open ~/Movies"))
+for bad, why in [({"x": {"run": "rm -rf ~"}}, "setting `run`"), ({"Bad Name!": {}}, "an unsayable name"),
+                 ({"chill": {"open": ["Not An App"]}}, "an app that isn't installed")]:
+    try:
+        settings.check_commands(bad, {}, apps)
+        check(f"modes: refuses {why}", False, True)
+    except ValueError:
+        check(f"modes: refuses {why}", True, True)
+
+with tempfile.TemporaryDirectory() as d:
+    local = Path(d) / "config.local.toml"
+    local.write_text('[features]\nai = true\n\n[commands.old]\nsay = "bye"\n')
+    settings.save_local(local, {"assistant": {"owner": 'Nat "N"'}, "commands": {"chill": {"say": "Hi", "open": []}}})
+    back = tomllib.loads(local.read_text())
+    check("save: merges, keeps other settings, writes valid TOML",
+          (back["features"]["ai"], back["assistant"]["owner"]), (True, 'Nat "N"'))
+    check("save: modes are replaced as a whole (deleted stays deleted)", list(back["commands"]), ["chill"])
+
+a = Assistant(load_config(), dry_run=True)
+a.restart = lambda: None
+ai.api_key = lambda p: "sk-supersecret123" if p == "deepseek" else ""
+shown = json.dumps(a.settings())
+check("settings: says a key is saved, never shows it", ("sk-supersecret" in shown, a.settings()["keys"]["deepseek"]),
+      (False, True))
+srv = server.start(a, port=0)
+port = srv.server_address[1]
+check("http: GET /settings", get(port, "/settings")[0], 200)
+check("http: forbidden setting -> 400 with a message",
+      post(port, json.dumps({"settings": {"http": {"token": ""}}}).encode(), JSON), (400, None))
+a.reminders = ReminderStore(Path(tempfile.mkdtemp()) / "r.json")
+a.reminders.add(Reminder("abc", 9e12, "stretch"))
+req = urllib.request.Request(f"http://127.0.0.1:{port}/reminders/delete", data=b'{"id": "abc"}', headers=JSON)
+check("http: delete one reminder", (json.load(urllib.request.urlopen(req))["deleted"], a.reminders.items), (True, []))
+req = urllib.request.Request(f"http://127.0.0.1:{port}/key", headers=JSON,
+                             data=json.dumps({"provider": "deepseek", "key": 'sk-abc" ; rm -rf ~'}).encode())
+try:
+    urllib.request.urlopen(req)
+    check("keys: refuses something that isn't a key (quotes, spaces)", 200, 400)
+except urllib.error.HTTPError as e:
+    check("keys: refuses something that isn't a key (quotes, spaces)", e.code, 400)
+srv.shutdown()
 
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)

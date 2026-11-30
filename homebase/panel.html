@@ -1,0 +1,892 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HOMEBASE</title>
+<!-- One file: no frameworks, no web fonts, nothing loaded from the internet. -->
+<style>
+  :root {
+    --page: #F1EEEB; --card: #FFFFFF; --well: #F7F5F3; --ink: #16130F; --muted: #8B857E; --soft: #EFEBE7;
+    --green: #2F8F4E; --green-bg: #E5F2E9; --amber: #C2622B; --amber-bg: #FBEBE0;
+    --heat: radial-gradient(130% 95% at 50% 118%, #F0894A 0%, #D2602C 28%, #9A3217 55%, #5C160C 80%, #3E0D08 100%);
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--page); }
+  body { margin: 0; color: var(--ink); font: 15px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .heat :focus-visible { outline-color: #fff; }
+  svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  .page { max-width: 1240px; margin: 0 auto; padding: 22px 28px 40px; }
+
+  /* top bar */
+  .top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; }
+  .logo { width: 40px; height: 40px; color: var(--ink); }
+  .logo svg { width: 40px; height: 40px; stroke-width: 2; }
+  nav { display: flex; gap: 2px; background: var(--card); border-radius: 999px; padding: 5px; }
+  nav a { color: var(--ink); text-decoration: none; font-size: 14px; padding: 8px 22px; border-radius: 999px; white-space: nowrap; }
+  nav a[aria-current] { background: var(--ink); color: #fff; }
+  .me { justify-self: end; display: flex; align-items: center; gap: 10px; }
+  .round { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--card); }
+  .round.off { background: var(--ink); color: #fff; }
+  .avatar { position: relative; width: 48px; height: 48px; border-radius: 50%; background: var(--heat); color: #fff;
+            display: grid; place-items: center; font-size: 19px; font-weight: 600; }
+  .avatar::after { content: ""; position: absolute; right: 1px; bottom: 1px; width: 12px; height: 12px; border-radius: 50%;
+                   background: var(--muted); border: 2px solid var(--page); }
+  .avatar.on::after { background: #4CC36E; }
+
+  /* greeting */
+  .hello { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin: 42px 0 22px; }
+  .hello p { margin: 0 0 6px; font-size: 15px; color: #3B362F; }
+  h1 { margin: 0; font-size: clamp(40px, 5.4vw, 64px); font-weight: 500; letter-spacing: -0.045em; line-height: 1.02; }
+  .cta { text-decoration: none; display: inline-flex; align-items: center; gap: 10px; background: var(--ink); color: #fff; border-radius: 999px;
+         padding: 14px 30px; font-size: 15px; font-weight: 500; white-space: nowrap; }
+
+  /* grid */
+  .row { display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+  .heat { background: var(--heat); color: #fff; border-radius: 26px; padding: 22px 24px 20px; position: relative; overflow: hidden; min-height: 296px; }
+  .heat.mic { padding-bottom: 116px; }       /* room for the reminder stack */
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .head h2 { margin: 0; font-size: 18px; font-weight: 500; letter-spacing: -0.01em; }
+  .glass { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 7px 14px; font-size: 13px;
+           background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px rgba(255,255,255,.22); color: #fff; }
+  .glass.icon { width: 34px; height: 34px; padding: 0; justify-content: center; }
+  .glass svg { width: 15px; height: 15px; }
+  .big { font-size: 44px; font-weight: 500; letter-spacing: -0.035em; line-height: 1.1; margin: 10px 0 8px; }
+  .big .fade { opacity: .55; }
+  .tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; padding: 3px 10px; border-radius: 999px;
+         background: rgba(255,255,255,.14); }
+  .tag svg { width: 12px; height: 12px; }
+  .tags { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+  /* chart */
+  .chart { position: relative; display: grid; grid-template-columns: 34px 1fr; margin-top: 18px; height: 150px; }
+  .yaxis { display: flex; flex-direction: column; justify-content: space-between; font-size: 11px; opacity: .7; padding-bottom: 20px; }
+  .bars { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 130px; }
+  .bar { flex: 1; min-width: 1px; height: var(--h); background: rgba(255,255,255,.55); border-radius: 2px 2px 0 0; cursor: default; }
+  .bar.empty { background: rgba(255,255,255,.18); }
+  .bar.hot, .bar:hover { background: #fff; }
+  .xaxis { grid-column: 2; display: flex; justify-content: space-between; font-size: 11px; opacity: .7; margin-top: 6px; }
+  .tip { position: absolute; bottom: calc(var(--top) + 18px); left: var(--x); transform: translateX(-50%); background: #fff; color: var(--ink);
+         border-radius: 18px; padding: 12px 16px; white-space: nowrap; box-shadow: 0 12px 30px rgba(62,13,8,.25); pointer-events: none; }
+  .tip b { font-size: 22px; font-weight: 500; letter-spacing: -0.03em; }
+  .tip small { display: block; font-size: 12px; color: var(--muted); }
+  .tip .pill { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; vertical-align: 4px; background: var(--ink); color: #fff;
+               font-size: 11px; border-radius: 999px; padding: 2px 8px; }
+  .tip .pill svg { width: 11px; height: 11px; }
+  .tip::after { content: ""; position: absolute; left: 50%; bottom: -15px; width: 9px; height: 9px; margin-left: -5px; border-radius: 50%;
+                background: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,.35); }
+
+  /* microphone card */
+  .actions { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; margin-top: 22px; }
+  .white { white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 8px; background: #fff; color: var(--ink);
+           border-radius: 999px; padding: 13px 16px; font-weight: 500; font-size: 14px; }
+  .white.round { width: 46px; height: 46px; padding: 0; }
+  .stack { position: absolute; left: 24px; right: 24px; bottom: -14px; height: 110px; }
+  .stack .layer { position: absolute; left: 0; right: 0; border-radius: 20px 20px 0 0; background: rgba(255,255,255,.16);
+                  box-shadow: inset 0 1px 0 rgba(255,255,255,.25); }
+  .stack .l2 { top: 0; left: 26px; right: 26px; } .stack .l1 { top: 14px; left: 13px; right: 13px; background: rgba(255,255,255,.2); }
+  .stack .front { top: 30px; bottom: 0; background: rgba(255,255,255,.26); backdrop-filter: blur(8px); padding: 18px 22px;
+                  display: flex; justify-content: space-between; gap: 12px; }
+  .front .when { font-size: 18px; letter-spacing: .02em; }
+  .front .what { opacity: .85; font-size: 14px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .front .count { font-size: 22px; font-weight: 700; font-style: italic; letter-spacing: -0.02em; opacity: .5; }
+
+  /* recent activity */
+  .well { background: var(--well); border-radius: 26px; padding: 22px 22px 14px; }
+  .well > .head { margin-bottom: 14px; }
+  .well > .head h2 { font-size: 20px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .item { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 64px; align-items: center; gap: 14px; background: var(--card);
+          border-radius: 18px; padding: 14px 18px; margin-bottom: 8px; box-shadow: 0 1px 2px rgba(22,19,15,.04); }
+  .item .ic { width: 40px; height: 40px; border-radius: 50%; background: var(--soft); display: grid; place-items: center; }
+  .item b { display: block; font-weight: 500; font-size: 15.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item span.sub { display: block; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item > div { min-width: 0; }
+  .state { font-size: 12.5px; padding: 5px 14px; border-radius: 999px; background: var(--green-bg); color: var(--green); white-space: nowrap; }
+  .state.warn { background: var(--amber-bg); color: var(--amber); }
+  .state.ai { background: var(--soft); color: #5B544C; }
+  .time { text-align: right; font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
+  .empty-note { background: var(--card); border-radius: 18px; padding: 22px; color: var(--muted); }
+
+  /* tiles */
+  /* minmax(0, …) columns + min-width: 0 items: long text truncates instead of widening the page */
+  .row > *, .tiles > * { min-width: 0; }
+  .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-content: start; }
+  .tile { position: relative; background: var(--card); border-radius: 22px; padding: 18px 20px; text-align: left; min-height: 148px;
+          display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+  .tile:has(.tile-run:hover) { box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .tile .head h3 { margin: 0; font-size: 17px; font-weight: 500; letter-spacing: -0.01em; }
+  .tile .head svg { color: var(--muted); }
+  .tile .val { font-size: 34px; font-weight: 500; letter-spacing: -0.035em; line-height: 1; }
+  .tile .val .fade { color: var(--muted); }
+  .tile small { display: block; font-size: 12px; color: var(--muted); margin-top: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vol { display: flex; gap: 8px; }
+  .vol button { width: 40px; height: 40px; border-radius: 50%; background: var(--soft); display: grid; place-items: center; }
+  .vol button:hover { background: var(--ink); color: #fff; }
+
+  /* command dialog */
+  dialog { border: 0; border-radius: 26px; padding: 26px; width: min(520px, 92vw); color: var(--ink); box-shadow: 0 30px 80px rgba(22,19,15,.3); }
+  dialog::backdrop { background: rgba(22,19,15,.35); backdrop-filter: blur(4px); }
+  dialog h2 { margin: 0 0 6px; font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
+  dialog p { margin: 0 0 18px; color: var(--muted); }
+  dialog form { display: flex; gap: 8px; }
+  dialog input { flex: 1; font: inherit; font-size: 16px; border: 0; background: var(--page); border-radius: 999px; padding: 13px 20px; color: var(--ink); }
+  dialog input:focus { outline: 2px solid var(--ink); }
+
+  /* views (tabs) */
+  [data-view][hidden] { display: none; }
+  .view-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin: 42px 0 22px; }
+  .view-head p { margin: 0 0 6px; color: #3B362F; }
+  h1 a { color: inherit; text-decoration: none; }
+  h1 a:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+  a.glass, a.tag { color: #fff; text-decoration: none; }
+  a.glass:hover, a.tag:hover { background: rgba(255,255,255,.26); }
+  .stack { color: #fff; text-decoration: none; display: block; }
+  .tile.new { border: 1.5px dashed #CFC8C0; background: transparent; color: var(--muted); align-items: center; justify-content: center;
+              flex-direction: row; gap: 8px; text-decoration: none; font-weight: 500; }
+  .tile.new:hover { color: var(--ink); border-color: var(--ink); }
+  .edit { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); margin: -6px -8px 0 0; }
+  .edit:hover { background: var(--soft); color: var(--ink); }
+  .edit svg { width: 16px; height: 16px; }
+  .tile-run { all: unset; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; flex: 1; }
+  .tile-run:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 8px; }
+
+  /* forms */
+  .card { background: var(--card); border-radius: 26px; padding: 22px 24px; }
+  .card > h2 { margin: 0 0 4px; font-size: 20px; font-weight: 500; letter-spacing: -0.01em; }
+  .card > p.note { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+  .field { display: grid; gap: 6px; margin-bottom: 14px; }
+  .field > span { font-size: 13px; color: var(--muted); }
+  .field input, .field select, .inline input, .inline select { font: inherit; color: var(--ink); background: var(--page); border: 0;
+      border-radius: 14px; padding: 11px 14px; width: 100%; min-width: 0; }
+  .field input:focus, .field select:focus, .inline input:focus, .inline select:focus { outline: 2px solid var(--ink); }
+  .inline { display: flex; gap: 8px; align-items: center; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; background: var(--soft); border-radius: 999px; padding: 5px 6px 5px 12px; font-size: 13px; }
+  .chip button { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; }
+  .chip button:hover { background: var(--ink); color: #fff; }
+  .chip svg { width: 12px; height: 12px; }
+  .buttons { display: flex; align-items: center; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  .ghost { padding: 12px 18px; border-radius: 999px; color: var(--amber); font-weight: 500; }
+  .ghost:hover { background: var(--amber-bg); }
+  .soft { background: var(--soft); border-radius: 999px; padding: 11px 18px; font-weight: 500; white-space: nowrap; }
+  .soft:hover { background: var(--ink); color: #fff; }
+  .msg { font-size: 14px; color: var(--muted); }
+  .msg.bad { color: var(--amber); }
+  .seg { display: inline-flex; background: var(--page); border-radius: 999px; padding: 4px; }
+  .seg button { padding: 8px 16px; border-radius: 999px; font-size: 14px; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .seg button:disabled { opacity: .4; cursor: not-allowed; }
+  .switch { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; border-top: 1px solid var(--soft); }
+  .switch:first-of-type { border-top: 0; }
+  .switch b { display: block; font-weight: 500; }
+  .switch small { color: var(--muted); font-size: 13px; }
+  .switch input { appearance: none; width: 46px; height: 28px; border-radius: 999px; background: #D9D3CC; position: relative; cursor: pointer; flex: none; transition: background .15s; }
+  .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch input:checked { background: var(--green); }
+  .switch input:checked::after { transform: translateX(18px); }
+  .switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+  .settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .settings .wide { grid-column: 1 / -1; }
+  .provider { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; background: var(--well);
+              border-radius: 18px; padding: 14px 16px; margin-bottom: 8px; }
+  .provider .who b { font-weight: 500; font-size: 16px; } .provider .who small { display: block; color: var(--muted); font-size: 12.5px; }
+  .provider .grid2 { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; }
+  .provider.off { opacity: .55; } .provider.off .grid2 { display: none; }
+  .order { display: flex; gap: 4px; }
+  .order button { width: 34px; height: 34px; border-radius: 50%; background: var(--card); display: grid; place-items: center; }
+  .order button:hover { background: var(--ink); color: #fff; }
+  .order button:disabled { opacity: .3; pointer-events: none; }
+  .state.off { background: var(--soft); color: var(--muted); }
+  .savebar { position: sticky; bottom: 14px; margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+             background: var(--ink); color: #fff; border-radius: 999px; padding: 10px 10px 10px 24px; box-shadow: 0 14px 40px rgba(22,19,15,.25); }
+  .savebar .cta { background: #fff; color: var(--ink); padding: 11px 24px; }
+  .restarting { position: fixed; inset: 0; background: rgba(241,238,235,.86); backdrop-filter: blur(6px); display: grid; place-items: center;
+                font-size: 22px; letter-spacing: -0.02em; z-index: 10; }
+  .restarting[hidden] { display: none; }
+  .del { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+  .del:hover { background: var(--amber-bg); color: var(--amber); }
+  .item.rem { grid-template-columns: 40px minmax(0, 1fr) auto 36px; }
+  .item.mode { grid-template-columns: 40px minmax(0, 1fr) auto; cursor: pointer; }
+  .item.mode[aria-current] { box-shadow: inset 0 0 0 1.5px var(--ink); }
+
+  @media (max-width: 900px) {
+    .page { padding: 16px 14px 32px; }
+    .top { grid-template-columns: auto 1fr; }
+    nav { grid-row: 2; grid-column: 1 / -1; overflow-x: auto; justify-self: stretch; }
+    .hello { flex-direction: column; align-items: flex-start; margin-top: 26px; }
+    .row { grid-template-columns: minmax(0, 1fr); }
+    .item { grid-template-columns: 40px minmax(0, 1fr) auto; } .item .state { display: none; }
+    .item b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .big { font-size: 36px; }
+    .chart { height: 130px; } .bars { height: 110px; gap: 1px; }
+    .stack { left: 16px; right: 16px; }
+    .white { padding: 12px 12px; font-size: 13px; } .white svg { display: none; } .white.round svg { display: block; }
+    .view-head { flex-direction: column; align-items: flex-start; margin-top: 26px; }
+    .settings, .switches { grid-template-columns: minmax(0, 1fr); }
+    .provider .grid2 { grid-template-columns: minmax(0, 1fr); }
+    .savebar { border-radius: 22px; }
+  }
+  @media (max-width: 480px) { .tile .val { font-size: 28px; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7V20a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5z"/><path d="M8 14v2.5M10.7 12.5v5.5M13.3 11.5v7M16 14v2.5"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-micoff" viewBox="0 0 24 24"><path d="M3 3l18 18M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11.3 5.5M19 11a7 7 0 0 1-.7 3M12 18v3"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7 7l10 10M17 8v9H8"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-cmd" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zM17 9l5 5M22 9l-5 5"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-app" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zM17 8a5 5 0 0 1 0 8M19.5 5.5a9 9 0 0 1 0 13"/></symbol>
+  <symbol id="i-disk" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13 7.5 5h9L19 13M17 16.5h.01"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-chevup" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-chevdown" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+</svg>
+
+<div class="page">
+  <header class="top">
+    <a class="logo" href="#dashboard" aria-label="HOMEBASE"><svg><use href="#i-logo"/></svg></a>
+    <nav aria-label="Sections">
+      <a href="#dashboard">Dashboard</a><a href="#modes">Modes</a><a href="#reminders">Reminders</a><a href="#activity">Activity</a><a href="#settings">Settings</a>
+    </nav>
+    <div class="me">
+      <button class="round" id="micTop" aria-label="Pause microphone"><svg><use href="#i-mic"/></svg></button>
+      <div class="avatar" id="avatar" aria-hidden="true">M</div>
+    </div>
+  </header>
+
+  <main data-view="dashboard">
+  <section class="hello">
+    <div>
+      <p id="sub">Connecting to HOMEBASE…</p>
+      <h1><a href="#settings" id="greeting" title="Change your name in Settings">Welcome back!</a></h1>
+    </div>
+    <button class="cta" data-open-command><svg><use href="#i-cmd"/></svg>Type a command</button>
+  </section>
+
+  <div class="row">
+    <article class="heat" aria-labelledby="todayTitle">
+      <div class="head">
+        <h2 id="todayTitle">Today</h2>
+        <div style="display:flex;gap:6px">
+          <a class="glass" href="#activity">Per 15 minutes</a>
+          <button class="glass icon" id="refresh" aria-label="Refresh"><svg><use href="#i-refresh"/></svg></button>
+        </div>
+      </div>
+      <div class="big" id="total">0<span class="fade"> commands</span></div>
+      <span class="tag" id="last"><svg><use href="#i-up"/></svg>nothing yet today</span>
+      <div class="chart">
+        <div class="yaxis" id="yaxis"><span></span><span></span><span>0</span></div>
+        <div class="bars" id="bars"></div>
+        <div class="xaxis"><span>00</span><span>03</span><span>06</span><span>09</span><span>12</span><span>15</span><span>18</span><span>21</span><span>24</span></div>
+      </div>
+    </article>
+
+    <article class="heat mic" aria-labelledby="micTitle">
+      <div class="head">
+        <h2 id="micTitle">Microphone</h2>
+        <a class="glass" id="voice" href="#settings" title="Change the voice in Settings">Voice</a>
+      </div>
+      <div class="big" id="micState">Offline</div>
+      <div class="tags">
+        <a class="tag" id="wake" href="#settings" title="Change the wake word in Settings"><svg><use href="#i-chat"/></svg>wake word off</a>
+        <a class="tag" id="micName" href="#settings" title="Choose the microphone in Settings"><svg><use href="#i-mic"/></svg>no mic</a>
+      </div>
+      <div class="actions">
+        <button class="white" id="micToggle"><svg><use href="#i-micoff"/></svg><span>Pause mic</span></button>
+        <button class="white round" data-do="mute" aria-label="Mute the speakers"><svg><use href="#i-mute"/></svg></button>
+        <button class="white" data-open-command><svg><use href="#i-cmd"/></svg>Command</button>
+      </div>
+      <a class="stack" href="#reminders" aria-label="Next reminder: open Reminders">
+        <div class="layer l2" id="l2"></div><div class="layer l1" id="l1"></div>
+        <div class="layer front">
+          <div><div class="when" id="remWhen">No reminders</div><div class="what" id="remWhat">Say “hey mini, remind me in ten minutes to…”</div></div>
+          <div class="count" id="remCount"></div>
+        </div>
+      </a>
+    </article>
+  </div>
+
+  <div class="row">
+    <section class="well" aria-labelledby="actTitle">
+      <div class="head"><h2 id="actTitle">Recent activity</h2><span class="muted" id="ai">AI off</span></div>
+      <div id="items"><div class="empty-note">Nothing yet. Say “hey mini, what time is it”, or type a command.</div></div>
+    </section>
+    <section class="tiles" id="tiles" aria-label="Modes and controls"></section>
+  </div>
+  </main>
+
+  <main data-view="modes" hidden>
+    <div class="view-head">
+      <div><p>Say “work mode”, or tap one on the dashboard. Each opens your apps and says a line.</p><h1>Modes</h1></div>
+      <a class="cta" href="#modes/new">New mode</a>
+    </div>
+    <div class="row">
+      <section class="well" aria-label="Your modes"><div id="modeList"></div></section>
+      <form class="card" id="modeForm" autocomplete="off">
+        <h2 id="modeFormTitle">New mode</h2>
+        <p class="note">Saving restarts HOMEBASE so it starts listening for the new words.</p>
+        <label class="field"><span>Name: you say “<i id="modeSay">…</i> mode”</span>
+          <input id="mName" required pattern="[a-z][a-z0-9 ]{0,29}" placeholder="late night" title="lowercase letters, numbers and spaces"></label>
+        <label class="field"><span>Also listen for (comma separated)</span><input id="mPhrases" placeholder="let's edit, edit time"></label>
+        <label class="field"><span>{name} says</span><input id="mSayLine" placeholder="Editing suite online."></label>
+        <div class="field"><span>Opens these apps</span>
+          <div class="chips" id="mApps"></div>
+          <div class="inline"><input id="mAppAdd" list="appList" placeholder="Type an app name…" aria-label="Add an app">
+            <button type="button" class="soft" id="mAppAddBtn">Add app</button></div>
+          <datalist id="appList"></datalist>
+        </div>
+        <p class="msg" id="mRun" hidden>This mode also runs a script. Change that in config.local.toml.</p>
+        <div class="buttons"><button class="cta">Save mode</button><button type="button" class="ghost" id="mDelete">Delete mode</button>
+          <span class="msg" id="mMsg" role="status"></span></div>
+      </form>
+    </div>
+  </main>
+
+  <main data-view="reminders" hidden>
+    <div class="view-head">
+      <div><p>They ring with a sound, a notification and a spoken line, and survive a restart.</p><h1>Reminders</h1></div>
+    </div>
+    <div class="row">
+      <section class="well" aria-label="Upcoming reminders"><div id="remList"></div></section>
+      <form class="card" id="remForm" autocomplete="off">
+        <h2>New reminder</h2>
+        <p class="note">Same as saying “hey mini, remind me in twenty minutes to…”.</p>
+        <label class="field"><span>Remind me to</span><input id="rWhat" required maxlength="120" placeholder="check the export"></label>
+        <div class="field"><span>When</span>
+          <div class="inline"><div class="seg" role="group" aria-label="When"><button type="button" id="rIn" aria-pressed="true">In</button><button type="button" id="rAt" aria-pressed="false">At</button></div>
+            <input id="rMinutes" type="number" min="1" max="1440" value="20" aria-label="Minutes from now"><span class="msg" id="rUnit">minutes</span>
+            <input id="rTime" type="time" aria-label="Time" hidden></div>
+        </div>
+        <div class="buttons"><button class="cta">Add reminder</button><span class="msg" id="rMsg" role="status"></span></div>
+      </form>
+    </div>
+  </main>
+
+  <main data-view="activity" hidden>
+    <div class="view-head">
+      <div><p>What HOMEBASE heard and did since it last started (the last 12).</p><h1>Activity</h1></div>
+    </div>
+    <section class="well"><div id="allItems"></div></section>
+  </main>
+
+  <main data-view="settings" hidden>
+    <div class="view-head">
+      <div><p>Saved in config.local.toml. HOMEBASE restarts for a moment to use them.</p><h1>Settings</h1></div>
+    </div>
+    <form id="settingsForm" autocomplete="off">
+      <div class="settings">
+        <section class="card">
+          <h2>You</h2><p class="note">For the greeting on the dashboard.</p>
+          <label class="field"><span>Your name</span><input id="sOwner" maxlength="40" placeholder="Your first name"></label>
+          <label class="field"><span>Assistant's name</span><input id="sName" maxlength="30" required></label>
+        </section>
+        <section class="card">
+          <h2>Voice</h2><p class="note">How HOMEBASE sounds.</p>
+          <div class="field"><span>Engine</span><div class="seg" role="group" aria-label="Voice engine" id="sTts">
+            <button type="button" data-v="auto">Auto</button><button type="button" data-v="piper">Natural (Piper)</button><button type="button" data-v="say">macOS</button></div></div>
+          <label class="field"><span>macOS voice (when not using Piper)</span><select id="sVoice"></select></label>
+          <label class="field"><span>Speed</span><select id="sRate"><option value="0">Normal</option><option value="150">Slower</option><option value="215">Faster</option></select></label>
+        </section>
+        <section class="card">
+          <h2>Listening</h2><p class="note">Two or three syllables that don't come up in normal talk work best.</p>
+          <label class="field"><span>Wake phrase</span><input id="sWake" maxlength="30" required placeholder="hey mini"></label>
+          <label class="field"><span>Microphone</span><select id="sMic"></select></label>
+          <label class="field"><span>Double clap</span><select id="sDouble"></select></label>
+          <label class="field"><span>Triple clap</span><select id="sTriple"></select></label>
+        </section>
+        <section class="card">
+          <h2>Features</h2><p class="note">Off means not loaded, and its commands are ignored.</p>
+          <div id="sFeatures"></div>
+        </section>
+        <section class="card wide">
+          <h2>AI</h2><p class="note">For questions and anything HOMEBASE doesn't understand. Tried top to bottom; only the text of what you said is sent.</p>
+          <label class="switch"><span><b>Use AI</b><small>Off keeps HOMEBASE fully offline.</small></span><input type="checkbox" id="sAi"></label>
+          <div id="sProviders"></div>
+        </section>
+      </div>
+      <div class="savebar"><span class="msg" id="sMsg" role="status" style="color:#fff">Change anything above, then save.</span><button class="cta">Save and restart</button></div>
+    </form>
+  </main>
+</div>
+<div class="restarting" id="restarting" hidden role="status">Restarting HOMEBASE…</div>
+
+<dialog id="command">
+  <h2>Type a command</h2>
+  <p>Anything you'd say after “hey mini”: work mode, what time is it, ask how tall the Eiffel Tower is…</p>
+  <form method="dialog" id="commandForm">
+    <input id="commandText" aria-label="Command" autocomplete="off" placeholder="work mode">
+    <button class="cta">Run</button>
+  </form>
+</dialog>
+
+<script>
+  // ?token=... once (for use from another device); kept in this browser afterwards.
+  const params = new URLSearchParams(location.search);
+  if (params.get("token")) { localStorage.homebaseToken = params.get("token"); history.replaceState(null, "", "/"); }
+  const headers = { "Content-Type": "application/json", "X-Homebase-Token": localStorage.homebaseToken || "" };
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  // Redraw only when something changed: keeps keyboard focus and hover put between 2-second updates.
+  const setHTML = (el, html) => { if (el._html !== html) { el.innerHTML = html; el._html = html; } };
+  const icon = name => `<svg><use href="#i-${name}"/></svg>`;
+  const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const ICONS = { custom: "spark", open: "app", close: "app", ai: "chat", ask: "chat", music: "music", time: "clock",
+                  remind: "bell", reminders_list: "bell", reminders_clear: "bell", volume: "sound", disk: "disk",
+                  sleep: "moon", lock: "moon", goodnight: "moon", project: "folder" };
+  let state = null, tipSlot = null;
+
+  async function post(path, body) {
+    try { await fetch(path, { method: "POST", headers, body: JSON.stringify(body) }); } finally { refresh(); }
+  }
+  const run = text => text && post("/do", { text });
+
+  function greeting(owner) {
+    const h = new Date().getHours();
+    const part = h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+    return owner ? `${part}, ${owner}!` : `${part}!`;
+  }
+
+  function renderChart(activity) {
+    const max = Math.max(1, ...activity);
+    const now = new Date(), slotNow = Math.floor((now.getHours() * 60 + now.getMinutes()) / 15);
+    $("yaxis").children[0].textContent = max;
+    $("yaxis").children[1].textContent = max > 1 ? Math.round(max / 2) : "";
+    $("bars").innerHTML = activity.map((n, i) =>
+      `<div class="bar${n ? "" : " empty"}${i === tipSlot ? " hot" : ""}" data-i="${i}" style="--h:${n ? 12 + 88 * n / max : i <= slotNow ? 7 : 3}%"></div>`).join("");
+    renderTip();
+  }
+
+  function renderTip() {
+    $("bars").querySelector(".tip")?.remove();
+    if (tipSlot === null || !state) return;
+    const n = state.activity[tipSlot], total = state.activity.reduce((a, b) => a + b, 0);
+    const bar = $("bars").children[tipSlot];
+    const from = `${String(Math.floor(tipSlot / 4)).padStart(2, "0")}:${String(tipSlot % 4 * 15).padStart(2, "0")}`;
+    const tip = document.createElement("div");
+    tip.className = "tip";
+    tip.style.setProperty("--x", `${bar.offsetLeft + bar.offsetWidth / 2}px`);
+    tip.style.setProperty("--top", `${bar.offsetHeight}px`);
+    tip.innerHTML = `<b>${n} command${n === 1 ? "" : "s"}</b>` +
+      (total ? `<span class="pill">${icon("up")}${Math.round(100 * n / total)}%</span>` : "") + `<small>from ${from} today</small>`;
+    $("bars").append(tip);
+  }
+
+  // What a command did when it didn't say anything (volume, music, screen).
+  const DONE = { volume: { up: "Volume up", down: "Volume down", mute: "Muted", unmute: "Unmuted" },
+                 music: { next: "Next song", previous: "Previous song", pause: "Music paused", play: "Music playing" } };
+  function done(r) {
+    if (DONE[r.action]) return DONE[r.action][r.target] || "Done";
+    if (r.action === "custom" && r.target) return `${cap(r.target)} mode`;
+    return r.action === "lock" ? "Screen locked" : "Done";
+  }
+
+  function renderActivity(s, el = $("items"), limit = 6) {
+    // Pair each thing heard with what HOMEBASE said back.
+    const rows = [];
+    for (const r of s.recent) {
+      if (r.heard) rows.push({ ...r, said: "" });
+      else if (rows.length && !rows.at(-1).said) rows.at(-1).said = r.said;
+    }
+    if (!rows.length) {
+      setHTML(el, '<div class="empty-note">Nothing yet. Say “hey mini, what time is it”, or type a command.</div>');
+      return;
+    }
+    setHTML(el, rows.slice(-limit).reverse().map(r => {
+      const failed = r.said === s.not_understood || /^I can't find|^Sorry/.test(r.said);
+      const [cls, label] = failed ? ["warn", "Not understood"] : r.action === "ai" ? ["ai", "Asked AI"] : ["", "Done"];
+      return `<div class="item"><span class="ic">${icon(ICONS[r.action] || "cmd")}</span>
+        <div><b>${esc(cap(r.heard))}</b><span class="sub">${esc(r.said || done(r))}</span></div>
+        <span class="state ${cls}">${label}</span><span class="time">${clock(r.t)}</span></div>`;
+    }).join(""));
+  }
+
+  function renderTiles(s) {
+    const [whole, dec] = s.disk_free_gb.toFixed(1).split(".");
+    setHTML($("tiles"), s.commands.map(c => {
+      const n = c.open.length;
+      const val = n ? `${n}<span class="fade"> app${n === 1 ? "" : "s"}</span>` : `1<span class="fade"> script</span>`;
+      return `<div class="tile"><button class="tile-run" data-run="${esc(c.name)}" title="Run ${esc(c.name)} mode">
+        <div class="head"><h3>${esc(cap(c.name))} mode</h3><span style="width:30px"></span></div>
+        <div><div class="val">${val}</div><small>${esc(c.open.join(", ") || c.say || "Runs your command")}</small></div></button>
+        <a class="edit" style="position:absolute;top:14px;right:14px;margin:0" href="#modes/${encodeURIComponent(c.name)}"
+           aria-label="Edit ${esc(c.name)} mode">${icon("edit")}</a></div>`;
+    }).join("") + `<a class="tile new" href="#modes/new">${icon("plus")}New mode</a>` + `
+      <div class="tile"><div class="head"><h3>Disk</h3>${icon("disk")}</div>
+        <div><div class="val">${whole}<span class="fade">.${dec} GB</span></div><small>free right now</small></div></div>
+      <div class="tile"><div class="head"><h3>Volume</h3>${icon("sound")}</div>
+        <div class="vol"><button data-do="volume down" aria-label="Volume down">${icon("minus")}</button>
+          <button data-do="mute" aria-label="Mute">${icon("mute")}</button>
+          <button data-do="volume up" aria-label="Volume up">${icon("plus")}</button></div></div>`);
+  }
+
+  function render(s) {
+    state = s;
+    const on = s.listening && !s.paused;
+    $("greeting").textContent = greeting(s.owner);
+    $("avatar").textContent = (s.owner || s.name).charAt(0).toUpperCase();
+    $("avatar").classList.toggle("on", on);
+    $("sub").textContent = s.paused ? `${s.name}'s microphone is off.`
+      : on ? (s.wake ? `${s.name} is listening for “${s.wake}”.` : `${s.name} is listening for claps.`)
+      : `${s.name} is running in typing mode.`;
+
+    const total = s.activity.reduce((a, b) => a + b, 0);
+    $("total").innerHTML = `${total}<span class="fade"> command${total === 1 ? "" : "s"}</span>`;
+    const lastHeard = s.recent.filter(r => r.heard).at(-1);
+    $("last").innerHTML = icon("up") + (lastHeard ? `last at ${clock(lastHeard.t)}` : "nothing yet today");
+    renderChart(s.activity);
+
+    $("micState").textContent = s.paused ? "Mic off" : on ? "Listening" : "Typing mode";
+    $("voice").textContent = s.voice;
+    $("wake").innerHTML = icon("chat") + esc(s.wake ? `“${s.wake}”` : "wake word off");
+    $("micName").innerHTML = icon("mic") + esc(s.mic || "no mic");
+    const canPause = s.listening || s.paused;
+    for (const b of [$("micToggle"), $("micTop")]) b.disabled = !canPause;
+    $("micToggle").innerHTML = icon(s.paused ? "mic" : "micoff") + `<span>${s.paused ? "Turn mic on" : "Pause mic"}</span>`;
+    $("micTop").innerHTML = icon(s.paused ? "micoff" : "mic");
+    $("micTop").classList.toggle("off", s.paused);
+    $("micTop").setAttribute("aria-label", s.paused ? "Turn microphone on" : "Pause microphone");
+
+    const next = s.reminders[0];
+    $("remWhen").textContent = next ? clock(next.due) : "No reminders";
+    $("remWhat").textContent = next ? next.message : "Say “hey mini, remind me in ten minutes to…”";
+    $("remCount").textContent = s.reminders.length > 1 ? `+${s.reminders.length - 1}` : "";
+    $("l1").hidden = s.reminders.length < 2;
+    $("l2").hidden = s.reminders.length < 3;
+
+    $("ai").textContent = s.ai.length ? `AI: ${s.ai.map(cap).join(", ")}` : "AI off";
+    renderActivity(s);
+    renderActivity(s, $("allItems"), 12);
+    renderTiles(s);
+    renderReminders(s);
+  }
+
+  async function refresh() {
+    let s;
+    try { s = await (await fetch("/status", { headers })).json(); }
+    catch {                                  // only a failed request means HOMEBASE is down
+      state = null;
+      $("sub").textContent = "HOMEBASE isn't running. Start it with ./run.sh, or from the menu bar icon.";
+      $("micState").textContent = "Offline";
+      $("avatar").classList.remove("on");
+      return;
+    }
+    render(s);
+  }
+
+  // events
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-do], [data-run], [data-open-command]");
+    if (!b) return;
+    if (b.dataset.do) run(b.dataset.do);
+    else if (b.dataset.run) run(b.dataset.run);
+    else { $("commandText").value = ""; $("command").showModal(); }
+  });
+  $("commandForm").onsubmit = () => run($("commandText").value.trim());
+  const togglePause = () => state && post("/pause", { paused: !state.paused });
+  $("micToggle").onclick = togglePause;
+  $("micTop").onclick = togglePause;
+  $("refresh").onclick = refresh;
+  $("bars").addEventListener("mouseover", e => {
+    const i = e.target.dataset?.i;
+    if (i === undefined || +i === tipSlot) return;
+    $("bars").querySelector(".hot")?.classList.remove("hot");
+    tipSlot = +i; e.target.classList.add("hot"); renderTip();
+  });
+  $("bars").addEventListener("mouseleave", () => { tipSlot = null; renderChart(state?.activity || Array(96).fill(0)); });
+
+  // ── tabs ──
+  const VIEWS = ["dashboard", "modes", "reminders", "activity", "settings"];
+  async function route() {
+    const [name, arg] = location.hash.slice(1).split("/");
+    const view = VIEWS.includes(name) ? name : "dashboard";
+    document.querySelectorAll("[data-view]").forEach(m => m.hidden = m.dataset.view !== view);
+    document.querySelectorAll("nav a").forEach(a =>
+      a.getAttribute("href") === `#${view}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+    window.scrollTo(0, 0);
+    if (view === "modes" || view === "settings") {
+      await loadSettings();
+      view === "modes" ? openMode(arg ? decodeURIComponent(arg) : null) : fillSettings();
+    }
+  }
+  window.addEventListener("hashchange", route);
+
+  // ── settings data + saving ──
+  let conf = null;
+  async function loadSettings() {
+    try { conf = await (await fetch("/settings", { headers })).json(); } catch { conf = null; }
+  }
+  async function save(body, msgEl) {
+    msgEl.textContent = "Saving…"; msgEl.classList.remove("bad");
+    let res;
+    try { res = await fetch("/settings", { method: "POST", headers, body: JSON.stringify(body) }); }
+    catch { msgEl.textContent = "HOMEBASE isn't running, so nothing was saved."; msgEl.classList.add("bad"); return; }
+    if (!res.ok) { msgEl.textContent = (await res.json()).error; msgEl.classList.add("bad"); return; }
+    msgEl.textContent = "Saved.";
+    await waitForRestart();
+  }
+  async function waitForRestart() {
+    $("restarting").hidden = false;
+    await new Promise(r => setTimeout(r, 1500));         // let the old process go first
+    for (let i = 0; i < 40; i++) {
+      try { if ((await fetch("/status", { headers })).ok) break; } catch {}
+      await new Promise(r => setTimeout(r, 700));
+    }
+    $("restarting").hidden = true;
+    await refresh();
+    route();
+  }
+
+  // ── modes ──
+  let editing = null, apps = [];
+  function modesList() {
+    const name = conf?.values.assistant.name || "HOMEBASE";
+    $("modeList").innerHTML = Object.entries(conf.commands).map(([n, c]) =>
+      `<a class="item mode" href="#modes/${encodeURIComponent(n)}" ${n === editing ? 'aria-current="true"' : ""} style="color:inherit;text-decoration:none">
+        <span class="ic">${icon("spark")}</span>
+        <div><b>${esc(cap(n))} mode</b><span class="sub">${esc(c.open.join(", ") || (c.run ? "Runs a script" : "No apps"))}</span></div>
+        <span class="edit">${icon("edit")}</span></a>`).join("") ||
+      `<div class="empty-note">No modes yet. Make one: ${esc(name)} opens its apps when you say its name.</div>`;
+  }
+  function openMode(name) {
+    if (!conf) { $("modeList").innerHTML = '<div class="empty-note">HOMEBASE isn\'t running.</div>'; return; }
+    const names = Object.keys(conf.commands);
+    editing = name === "new" ? null : names.includes(name) ? name : names[0] ?? null;
+    const c = editing ? conf.commands[editing] : { say: "", open: [], phrases: [], run: false };
+    $("modeFormTitle").textContent = editing ? `${cap(editing)} mode` : "New mode";
+    $("mName").value = editing || "";
+    $("mPhrases").value = c.phrases.join(", ");
+    $("mSayLine").value = c.say;
+    $("mSayLine").previousElementSibling.textContent = `${conf.values.assistant.name} says`;
+    $("mRun").hidden = !c.run;
+    $("mDelete").hidden = !editing;
+    $("mMsg").textContent = "";
+    apps = [...c.open];
+    $("appList").innerHTML = conf.options.apps.map(a => `<option value="${esc(a)}">`).join("");
+    chips(); sayHint(); modesList();
+  }
+  function chips() {
+    $("mApps").innerHTML = apps.map((a, i) =>
+      `<span class="chip">${esc(a)}<button type="button" data-rm="${i}" aria-label="Remove ${esc(a)}">${icon("x")}</button></span>`).join("") ||
+      '<span class="msg">No apps yet.</span>';
+  }
+  const sayHint = () => $("modeSay").textContent = $("mName").value.trim().toLowerCase() || "…";
+  $("mName").addEventListener("input", sayHint);
+  $("mApps").addEventListener("click", e => { const b = e.target.closest("[data-rm]"); if (b) { apps.splice(+b.dataset.rm, 1); chips(); } });
+  function addApp() {
+    const v = $("mAppAdd").value.trim();
+    const hit = conf.options.apps.find(a => a.toLowerCase() === v.toLowerCase());
+    if (!hit) { $("mMsg").textContent = v ? `“${v}” isn't an installed app.` : ""; $("mMsg").classList.add("bad"); return; }
+    if (!apps.includes(hit)) apps.push(hit);
+    $("mAppAdd").value = ""; $("mMsg").textContent = ""; chips();
+  }
+  $("mAppAddBtn").onclick = addApp;
+  $("mAppAdd").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addApp(); } });
+  const plain = cmds => Object.fromEntries(Object.entries(cmds).map(([n, c]) => [n, { say: c.say, open: c.open, phrases: c.phrases }]));
+  $("modeForm").onsubmit = e => {
+    e.preventDefault();
+    const name = $("mName").value.trim().toLowerCase().replace(/\s+/g, " ");
+    const cmds = plain(conf.commands);
+    if (editing && editing !== name) delete cmds[editing];
+    if (!editing && cmds[name]) { $("mMsg").textContent = `There's already a ${name} mode.`; $("mMsg").classList.add("bad"); return; }
+    cmds[name] = { say: $("mSayLine").value.trim(), open: apps,
+                   phrases: $("mPhrases").value.split(",").map(p => p.trim().toLowerCase()).filter(Boolean) };
+    history.replaceState(null, "", `#modes/${encodeURIComponent(name)}`);
+    save({ commands: cmds }, $("mMsg"));
+  };
+  $("mDelete").onclick = () => {
+    if (!editing || !confirm(`Delete ${editing} mode?`)) return;
+    const cmds = plain(conf.commands);
+    delete cmds[editing];
+    history.replaceState(null, "", "#modes");
+    save({ commands: cmds }, $("mMsg"));
+  };
+
+  // ── reminders ──
+  function inWords(due) {
+    const m = Math.max(0, Math.round((due * 1000 - Date.now()) / 60000));
+    return m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+  }
+  function renderReminders(s) {
+    setHTML($("remList"), s.reminders.map(r =>
+      `<div class="item rem"><span class="ic">${icon("bell")}</span>
+        <div><b>${esc(cap(r.message))}</b><span class="sub">${inWords(r.due)}</span></div>
+        <span class="time">${clock(r.due)}</span>
+        <button class="del" data-del="${esc(r.id)}" aria-label="Delete reminder: ${esc(r.message)}">${icon("x")}</button></div>`).join("") ||
+      '<div class="empty-note">No reminders. Add one here, or say “hey mini, remind me in ten minutes to…”.</div>');
+  }
+  $("remList").addEventListener("click", e => {
+    const b = e.target.closest("[data-del]");
+    if (b) post("/reminders/delete", { id: b.dataset.del });
+  });
+  let remAt = false;
+  function remMode(at) {
+    remAt = at;
+    $("rIn").setAttribute("aria-pressed", !at); $("rAt").setAttribute("aria-pressed", at);
+    $("rMinutes").hidden = $("rUnit").hidden = at; $("rTime").hidden = !at;
+  }
+  $("rIn").onclick = () => remMode(false);
+  $("rAt").onclick = () => remMode(true);
+  $("remForm").onsubmit = async e => {
+    e.preventDefault();
+    const what = $("rWhat").value.trim();
+    const when = remAt ? ($("rTime").value && `at ${$("rTime").value}`) : `in ${Math.max(1, +$("rMinutes").value || 1)} minutes`;
+    if (!what || !when) { $("rMsg").textContent = "Fill in what and when."; $("rMsg").classList.add("bad"); return; }
+    $("rMsg").textContent = "Adding…"; $("rMsg").classList.remove("bad");
+    await post("/do", { text: `remind me ${when} to ${what}` });     // HOMEBASE confirms out loud first
+    $("rWhat").value = ""; $("rMsg").textContent = "Added."; $("rMsg").classList.remove("bad");
+  };
+
+  // ── settings ──
+  const FEATURE_LABELS = {
+    apps: ["Apps", "Open and close apps by name"], volume: ["Volume", "Up, down, mute"], time: ["Time", "“What time is it”"],
+    screen: ["Screen", "Sleep and lock"], reminders: ["Reminders", "Reminders and timers"], goodnight: ["Goodnight", "Closes apps, mutes, screen off"],
+    welcome: ["Welcome", "Greeting when you come back"], wake: ["Wake word", "Listen for the wake phrase"], spotify: ["Spotify", "Next song, pause, what's playing"],
+    disk: ["Disk space", "Warns when the disk gets full"], schedule: ["Schedules", "Repeating announcements"],
+    exports: ["Exports", "“Your export is done”"], projects: ["Projects", "“New project …” folders"],
+  };
+  const PROVIDER_NAMES = { claude: ["Claude", "Anthropic"], openai: ["ChatGPT", "OpenAI"], deepseek: ["DeepSeek", "DeepSeek"] };
+  let order = [], enabled = new Set(), tts = "auto";
+  const options = (sel, items, current) => {
+    sel.innerHTML = items.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join("");
+    sel.value = current;
+  };
+  function fillSettings() {
+    if (!conf) { $("sMsg").textContent = "HOMEBASE isn't running, so settings can't be changed."; return; }
+    const v = conf.values, o = conf.options;
+    $("sOwner").value = v.assistant.owner || ""; $("sName").value = v.assistant.name || "";
+    tts = v.assistant.tts || "auto"; segTts();
+    $("sTts").querySelector('[data-v="piper"]').disabled = !o.piper;
+    const voices = o.voices.includes(v.assistant.voice) || !v.assistant.voice ? o.voices : [v.assistant.voice, ...o.voices];
+    options($("sVoice"), voices.map(x => [x, x]), v.assistant.voice);
+    options($("sRate"), [["0", "Normal"], ["150", "Slower"], ["215", "Faster"]], String(v.assistant.rate || 0));
+    $("sWake").value = v.wake.phrase || "";
+    const dev = v.listen.device || "", match = o.mics.find(m => dev && m.toLowerCase().includes(dev.toLowerCase())) || dev;
+    options($("sMic"), [["", "The Mac's default input"], ...o.mics.map(m => [m, m]), ...(match && !o.mics.includes(match) ? [[match, match]] : [])], match);
+    const modes = Object.keys(conf.commands).map(n => [`${n} mode`, `${cap(n)} mode`]);
+    const clapChoices = [["wake", "Wake the Mac"], ["listen", "Listen for a command"], ["goodnight", "Goodnight"], ["", "Nothing"], ...modes];
+    options($("sDouble"), clapChoices, v.clap.double ?? "wake");
+    options($("sTriple"), clapChoices, v.clap.triple ?? "goodnight");
+    $("sFeatures").innerHTML = '<div class="switches">' + Object.entries(FEATURE_LABELS).map(([k, [t, d]]) =>
+      `<label class="switch"><span><b>${t}</b><small>${d}</small></span><input type="checkbox" data-f="${k}" ${v.features[k] ? "checked" : ""}></label>`).join("") + "</div>";
+    $("sAi").checked = v.features.ai;
+    enabled = new Set(v.ai.providers);
+    order = [...v.ai.providers, ...Object.keys(PROVIDER_NAMES).filter(p => !enabled.has(p))];
+    providers();
+    $("sMsg").textContent = "Change anything above, then save.";
+    saved = JSON.parse(JSON.stringify(v));             // what the form started with, to save only changes
+    saved.clap = { double: v.clap.double ?? "wake", triple: v.clap.triple ?? "goodnight" };
+    saved.assistant.tts = v.assistant.tts || "auto";
+    saved.listen.device = match;
+  }
+  function segTts() { $("sTts").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === tts)); }
+  $("sTts").onclick = e => { const b = e.target.closest("button"); if (b && !b.disabled) { tts = b.dataset.v; segTts(); } };
+  function providers() {
+    const v = conf.values.ai;
+    $("sProviders").innerHTML = order.map((p, i) => {
+      const [name, by] = PROVIDER_NAMES[p], on = enabled.has(p), key = conf.keys[p];
+      const effort = p === "claude" ? `<select data-effort aria-label="Claude effort">${["low", "medium", "high"].map(x =>
+        `<option ${x === (v.claude.effort || "low") ? "selected" : ""}>${x}</option>`).join("")}</select>` : "";
+      return `<div class="provider ${on ? "" : "off"}" data-p="${p}">
+        <label class="switch" style="border:0;padding:0"><input type="checkbox" data-on ${on ? "checked" : ""} aria-label="Use ${name}"></label>
+        <div class="who"><b>${i + 1}. ${name}</b><small>${by} · <span class="state ${key ? "" : "off"}" style="padding:1px 8px">${key ? "key saved" : "no key"}</span></small></div>
+        <div class="order"><button type="button" data-up ${i ? "" : "disabled"} aria-label="Move ${name} up">${icon("chevup")}</button>
+          <button type="button" data-down ${i < order.length - 1 ? "" : "disabled"} aria-label="Move ${name} down">${icon("chevdown")}</button></div>
+        <div class="grid2">
+          <div class="inline"><input data-model value="${esc(v[p].model || "")}" placeholder="model" aria-label="${name} model">${effort}</div>
+          <div class="inline"><input data-key type="password" placeholder="${key ? "Replace the API key" : "Paste your API key"}" aria-label="${name} API key">
+            <button type="button" class="soft" data-savekey>Save key</button></div>
+        </div></div>`;
+    }).join("");
+  }
+  $("sProviders").addEventListener("click", async e => {
+    const row = e.target.closest("[data-p]"); if (!row) return;
+    const p = row.dataset.p, i = order.indexOf(p);
+    if (e.target.closest("[data-up]")) { order.splice(i - 1, 0, order.splice(i, 1)[0]); providers(); }
+    else if (e.target.closest("[data-down]")) { order.splice(i + 1, 0, order.splice(i, 1)[0]); providers(); }
+    else if (e.target.closest("[data-savekey]")) {
+      const key = row.querySelector("[data-key]").value.trim();
+      if (!key) return;
+      const res = await fetch("/key", { method: "POST", headers, body: JSON.stringify({ provider: p, key }) });
+      $("sMsg").textContent = res.ok ? `${PROVIDER_NAMES[p][0]} key saved in the Keychain.` : (await res.json()).error;
+      if (res.ok) { conf.keys[p] = true; keepModels(); providers(); }
+    }
+  });
+  $("sProviders").addEventListener("change", e => {
+    if (!e.target.matches("[data-on]")) return;
+    const p = e.target.closest("[data-p]").dataset.p;
+    e.target.checked ? enabled.add(p) : enabled.delete(p);
+    keepModels(); providers();
+  });
+  function keepModels() {   // keep typed model names when the list re-renders
+    document.querySelectorAll("#sProviders [data-p]").forEach(row => {
+      const p = row.dataset.p; conf.values.ai[p].model = row.querySelector("[data-model]").value.trim();
+      const eff = row.querySelector("[data-effort]"); if (eff) conf.values.ai.claude.effort = eff.value;
+    });
+  }
+  $("settingsForm").onsubmit = e => {
+    e.preventDefault();
+    keepModels();
+    const ai = { providers: order.filter(p => enabled.has(p)) };
+    for (const p of Object.keys(PROVIDER_NAMES)) {
+      const m = conf.values.ai[p].model;
+      if (m) ai[p] = { model: m };
+    }
+    ai.claude = { ...(ai.claude || {}), effort: conf.values.ai.claude.effort || "low" };
+    const features = { ai: $("sAi").checked };
+    document.querySelectorAll("[data-f]").forEach(x => features[x.dataset.f] = x.checked);
+    const form = {
+      assistant: { owner: $("sOwner").value.trim(), name: $("sName").value.trim(), voice: $("sVoice").value, rate: +$("sRate").value, tts },
+      wake: { phrase: $("sWake").value.trim().toLowerCase() },
+      listen: { device: $("sMic").value },
+      clap: { double: $("sDouble").value, triple: $("sTriple").value },
+      features, ai,
+    };
+    const changes = changed(form, saved);
+    if (!Object.keys(changes).length) { $("sMsg").textContent = "Nothing changed."; return; }
+    save({ settings: changes }, $("sMsg"));
+  };
+  // Only what you changed goes into config.local.toml, so defaults you never touched can still improve.
+  function changed(now, before) {
+    const out = {};
+    for (const [k, v] of Object.entries(now)) {
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        const inner = changed(v, before?.[k] || {});
+        if (Object.keys(inner).length) out[k] = inner;
+      } else if (JSON.stringify(v) !== JSON.stringify(before?.[k] ?? (typeof v === "string" ? "" : typeof v === "number" ? 0 : undefined))) {
+        out[k] = v;
+      }
+    }
+    return out;
+  }
+  let saved = null;
+
+  renderChart(Array(96).fill(0));
+  route();
+  // Only poll while the tab is visible: an open-but-hidden panel costs nothing.
+  setInterval(() => document.visibilityState === "visible" && refresh(), 2000);
+  document.addEventListener("visibilitychange", refresh);
+  refresh();
+</script>
+</body>
+</html>
