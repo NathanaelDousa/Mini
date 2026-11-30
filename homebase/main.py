@@ -15,14 +15,17 @@ import sys
 import threading
 import time
 import tomllib
+import urllib.error
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
 from .actions import IS_MAC, Mac
 from .apps import AppIndex
 from .clap import ClapDetector
-from .commands import COMMAND_VOCAB, normalize, parse
+from .commands import COMMAND_VOCAB, Intent, normalize, parse
 from .reminders import REMINDER_VOCAB, ReminderStore, describe, parse_reminder
+from . import server
 
 ROOT = Path(__file__).resolve().parent.parent
 RATE = 16000
@@ -51,6 +54,7 @@ class Assistant:
                         for p in [name, f"{name} mode", *c.get("phrases", [])]}
         self.reminders = ReminderStore(ROOT / "reminders.json")
         self.speak_lock = threading.Lock()
+        self.handle_lock = threading.Lock()
         self.last_active = 0.0
         self.q: queue.Queue | None = None
         self.detector: ClapDetector | None = None
@@ -70,7 +74,11 @@ class Assistant:
             self.mac.say(text)
 
     # ── what happens on a command ──
-    def handle(self, text: str) -> None:
+    def handle(self, text: str) -> Intent:
+        with self.handle_lock:      # voice, typing and HTTP commands can arrive at the same time
+            return self._handle(text)
+
+    def _handle(self, text: str) -> Intent:
         intent = parse(text, self.phrases)
         print(f"  heard: {text!r} -> {intent.action} {intent.target}")
         m = self.mac
@@ -124,6 +132,20 @@ class Assistant:
             pass
         else:
             self.say(self.cfg["assistant"]["not_understood"])
+        return intent
+
+    def start_background(self) -> None:
+        """Reminder checks and the HTTP endpoint, if their features are on."""
+        if self.on("reminders"):
+            threading.Thread(target=self.reminder_loop, daemon=True).start()
+        if self.on("http"):
+            h = self.cfg.get("http", {})
+            host, port = h.get("host", "127.0.0.1"), h.get("port", 8765)
+            try:
+                server.start(self.handle, host, port, h.get("token", ""))
+                print(f"HTTP: POST http://{server.client_host(host)}:{port}/do")
+            except OSError as e:            # e.g. HOMEBASE already running and using the port
+                print(f"HTTP endpoint not started ({e.strerror}).")
 
     # ── reminders ──
     def add_reminder(self, text: str) -> None:
@@ -256,8 +278,7 @@ class Assistant:
             command_rec, free_rec = self.make_recognizers()
         self.q = q = queue.Queue()
         self.mac.keep_awake(os.getpid())
-        if self.on("reminders"):
-            threading.Thread(target=self.reminder_loop, daemon=True).start()
+        self.start_background()
 
         def callback(indata, frames, t, status):
             q.put(indata.copy())
@@ -313,8 +334,7 @@ class Assistant:
                 print(f"\r{p:0.2f} {bar:<50} max {top:0.2f}{mark}   ", end="", flush=True)
 
     def type_mode(self) -> None:
-        if self.on("reminders"):
-            threading.Thread(target=self.reminder_loop, daemon=True).start()
+        self.start_background()
         print("Type a command, e.g. 'open premiere pro', 'remind me in 1 minute to stretch',")
         print("'goodnight'. Ctrl+C to quit.")
         while True:
@@ -329,8 +349,21 @@ def cli() -> None:
     ap.add_argument("--type", action="store_true")
     ap.add_argument("--apps", action="store_true")
     ap.add_argument("--dry-run", action="store_true", help="print actions instead of doing them")
+    ap.add_argument("--do", metavar="TEXT", help='run one command and exit, e.g. --do "work mode"')
     args = ap.parse_args()
-    a = Assistant(load_config(), dry_run=args.dry_run)
+    cfg = load_config()
+    if args.do and not args.dry_run:
+        try:
+            print(send(cfg, args.do))       # the running HOMEBASE does it (it owns the reminders)
+            return
+        except urllib.error.HTTPError as e:
+            sys.exit(f"HOMEBASE said {e.code}: {e.read().decode()}")
+        except urllib.error.URLError:
+            pass                            # not running: do it ourselves below
+    a = Assistant(cfg, dry_run=args.dry_run)
+    if args.do:
+        a.handle(args.do)
+        return
     try:
         if args.apps:
             print("\n".join(a.apps.apps) or "(no apps found)")
@@ -342,6 +375,17 @@ def cli() -> None:
             a.run()
     except (KeyboardInterrupt, EOFError):
         print("\nBye 👋")
+
+
+def send(cfg: dict, text: str) -> dict:
+    """Send a command to the running HOMEBASE over HTTP."""
+    h = cfg.get("http", {})
+    host = server.client_host(h.get("host", "127.0.0.1"))
+    url = f"http://{f'[{host}]' if ':' in host else host}:{h.get('port', 8765)}/do"
+    req = urllib.request.Request(url, data=json.dumps({"text": text}).encode(), headers={
+        "Content-Type": "application/json", "X-Homebase-Token": h.get("token", "")})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)
 
 
 if __name__ == "__main__":

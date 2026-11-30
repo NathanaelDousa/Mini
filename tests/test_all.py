@@ -122,5 +122,46 @@ calls.clear()
 a.handle("goodnight")
 check("custom command overrides built-in", (calls[0][-1], ran), ("Not yet", ["echo custom"]))
 
+# ── HTTP endpoint ──
+import json
+import urllib.error
+import urllib.request
+
+from homebase import server
+from homebase.main import send
+
+
+def post(port, body, headers):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/do", data=body, headers=headers)
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, None
+
+
+JSON = {"Content-Type": "application/json"}
+a = Assistant(load_config(), dry_run=True)
+srv = server.start(a.handle, port=0)
+port = srv.server_address[1]
+check("http: runs a command", post(port, b'{"text": "work mode"}', JSON),
+      (200, {"heard": "work mode", "action": "custom", "target": "work"}))
+check("http: refuses non-JSON (browser forms)", post(port, b'text=goodnight', {})[0], 415)
+check("http: refuses foreign Host (DNS rebinding)", post(port, b'{"text": "x"}', {**JSON, "Host": "evil.com"})[0], 403)
+check("http: refuses bad JSON", post(port, b'{nope', JSON)[0], 400)
+check("--do sends to the running HOMEBASE", send({"http": {"port": port}}, "chill")["target"], "chill")
+srv.shutdown()
+
+srv = server.start(a.handle, port=0, token="s3cret")
+port = srv.server_address[1]
+check("http: token required when set", post(port, b'{"text": "chill"}', JSON)[0], 401)
+check("http: right token works", post(port, b'{"text": "chill"}', {**JSON, "X-Homebase-Token": "s3cret"})[0], 200)
+srv.shutdown()
+try:
+    server.start(a.handle, host="0.0.0.0", port=0)
+    check("http: open to network without token is refused", "started", "refused")
+except SystemExit:
+    check("http: open to network without token is refused", "refused", "refused")
+
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)

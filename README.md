@@ -37,6 +37,7 @@ git clone <this repo> homebase && cd homebase
 ./run.sh               # start listening
 ./run.sh --type        # test commands by typing, no mic needed
 ./run.sh --apps        # list every app it can open
+./run.sh --do "work mode"   # run one command (sent to the running HOMEBASE if it's up)
 ./autostart.sh on      # start automatically at login (off to undo)
 ```
 
@@ -45,6 +46,26 @@ git clone <this repo> homebase && cd homebase
 **Microphone permission:** the first time, macOS asks whether Terminal may use the microphone. Allow it. With autostart, if nothing happens, check System Settings → Privacy & Security → Microphone.
 
 **Pick your mic:** HOMEBASE uses the system's default input. Choose your USB mic in System Settings → Sound → Input.
+
+## Trigger it from anything: Stream Deck, scripts, Shortcuts
+
+Every command also works without clapping:
+
+```bash
+./run.sh --do "work mode"
+curl -X POST http://127.0.0.1:8765/do -H "Content-Type: application/json" -d '{"text": "chill mode"}'
+```
+
+**Stream Deck:** add a *System → Open* button pointing to a tiny script, e.g. `~/homebase-work.command`:
+
+```bash
+#!/bin/bash
+~/homebase/run.sh --do "work mode"
+```
+
+(make it runnable once with `chmod +x ~/homebase-work.command`).
+
+The endpoint only listens on this Mac. It only accepts JSON, so a website open in your browser can't send it commands. To reach it from your phone over Tailscale, set `[http] host` and a `token`, then send the token as an `X-Homebase-Token` header. Turn it off with `http = false` in `[features]`.
 
 ## Make it yours: `config.toml`
 
@@ -94,7 +115,7 @@ How it's laid out (`homebase/`):
 - `main.py`: the main loop, command handling, goodnight, reminder thread
 - `clap.py`: clap detection · `commands.py`: sentence → intent (plain rules, no AI)
 - `apps.py`: finds and fuzzy-matches apps · `reminders.py`: reminder/timer parsing and storage
-- `actions.py`: everything that touches macOS (the one file a Linux port would swap)
+- `server.py`: the local HTTP endpoint · `actions.py`: everything that touches macOS (the one file a Linux port would swap)
 
 ## License
 

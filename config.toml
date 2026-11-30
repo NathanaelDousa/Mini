@@ -18,6 +18,7 @@ screen = true         # "go to sleep", "lock"
 reminders = true      # reminders and timers
 goodnight = true      # goodnight routine
 welcome = true        # greeting when you come back
+http = true           # local endpoint for Stream Deck, scripts and `./run.sh --do "work mode"`
 
 [clap]
 # What each clap pattern does: "listen" waits for a voice command, any other text runs
@@ -35,6 +36,13 @@ max_gap = 0.80
 max_clap_length = 0.15
 # Seconds to ignore claps after a double clap was detected
 cooldown = 2.0
+
+[http]
+# Only this Mac can reach it on 127.0.0.1. To use it from your phone (e.g. over Tailscale),
+# set host to "0.0.0.0" or your Tailscale IP, and then a token is required.
+host = "127.0.0.1"
+port = 8765
+token = ""
 
 [listen]
 # How long to wait for a voice command after the double clap
