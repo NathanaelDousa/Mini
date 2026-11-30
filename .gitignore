@@ -1,0 +1,7 @@
+.venv/
+models/
+reminders.json
+reminders.tmp
+homebase.log
+__pycache__/
+.DS_Store

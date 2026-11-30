@@ -1,0 +1,121 @@
+# ─────────────────────────────────────────────
+#  HOMEBASE config — edit freely, then restart
+# ─────────────────────────────────────────────
+
+[assistant]
+name = "Mini"
+# Run `say -v '?'` in Terminal to list voices. Retro picks: Zarvox, Trinoids, Ralph, Fred
+voice = "Zarvox"
+greeting = "Welcome back. All systems nominal."
+not_understood = "Sorry, I did not catch that."
+
+# Turn whole features on or off. Off = not loaded and its commands are ignored.
+[features]
+apps = true           # "open / close <app>"
+volume = true         # "volume up", "mute"
+time = true           # "what time is it"
+screen = true         # "go to sleep", "lock"
+reminders = true      # reminders and timers
+goodnight = true      # goodnight routine
+welcome = true        # greeting when you come back
+
+[clap]
+# What each clap pattern does: "listen" waits for a voice command, any other text runs
+# that command directly (e.g. "work mode"), "" turns the pattern off.
+# If no pattern is "listen", the speech model is never loaded (saves ~150 MB RAM).
+double = "listen"
+triple = "goodnight"
+# Peak loudness (0.0 - 1.0) a sound needs to count as a clap.
+# Run `./run.sh --calibrate` and clap a few times to find a good value.
+threshold = 0.30
+# Allowed time between the two claps, in seconds
+min_gap = 0.12
+max_gap = 0.80
+# A clap is short. Loud sounds lasting longer than this (music, talking) are ignored.
+max_clap_length = 0.15
+# Seconds to ignore claps after a double clap was detected
+cooldown = 2.0
+
+[listen]
+# How long to wait for a voice command after the double clap
+max_seconds = 6
+model_path = "models/vosk-model-small-en-us-0.15"
+# Restrict speech recognition to command words + your app names (much more accurate)
+use_grammar = true
+
+[welcome]
+# When you come home (Mac idle this long), the first double clap greets you.
+idle_minutes = 30
+greeting = true
+sound = ""              # optional sound file, e.g. "sounds/mysound.wav"
+open_apps = []          # e.g. ["Spotify"]
+
+# 👏👏👏 Triple clap (or say "goodnight" after a double clap)
+[goodnight]
+# Seconds before it happens; clap twice in that time to cancel (0 = no delay)
+grace_seconds = 5
+say = "Goodnight. Sleep well."
+sound = "sounds/goodnight.wav"
+quit_apps = true        # apps with unsaved work will still ask you to save
+keep_open = ["Spotify", "Tailscale", "NordVPN", "Docker", "Elgato Stream Deck"]
+mute = true
+screen_off = true
+
+[reminders]
+sound = "sounds/reminder.wav"
+repeat_sound = 2
+notification = true     # also show a macOS notification
+# Also add reminders to Apple's Reminders app, so they show up on your iPhone
+also_apple_reminders = false
+
+# Say the left part, open the right app. Targets are fuzzy-matched too,
+# so "Adobe Premiere Pro" also finds "Adobe Premiere Pro 2026".
+[aliases]
+"premiere" = "Adobe Premiere Pro"
+"photoshop" = "Adobe Photoshop"
+"editor" = "Visual Studio Code"
+"code" = "Visual Studio Code"
+"vs code" = "Visual Studio Code"
+"browser" = "Brave Browser"
+"internet" = "Brave Browser"
+# The speech model may not know brand words like "Claude" or "OBS".
+# These sound-alike aliases make sure they still work:
+"cloud" = "Claude"
+"clawed" = "Claude"
+"chat g p t" = "ChatGPT"
+"o b s" = "OBS"
+"v l c" = "VLC"
+"stream deck" = "Elgato Stream Deck"
+"vpn" = "NordVPN"
+"github" = "GitHub Desktop"
+"encoder" = "Adobe Media Encoder"
+"music" = "Spotify"
+"files" = "Finder"
+
+# ── Your own commands ──
+# [commands.<name>] runs when you say "<name>", "<name> mode", or any of its `phrases`.
+#   say    = what it says
+#   open   = apps to open (fuzzy-matched, like aliases)
+#   run    = a Terminal command to run (runs as you, so only put things here you trust)
+#   phrases = extra ways to say it
+# Your commands win over the built-in ones if a phrase is the same.
+[commands.work]
+say = "Work mode engaged."
+open = ["Visual Studio Code", "Brave Browser", "Terminal", "Docker"]
+
+[commands.edit]
+say = "Editing suite online."
+open = ["Adobe Premiere Pro", "Adobe Photoshop"]
+
+[commands.stream]
+say = "Going live. Good luck."
+open = ["OBS", "Elgato Stream Deck"]
+
+[commands.chill]
+say = "Time to relax."
+open = ["Spotify"]
+
+[commands.exports]
+phrases = ["open my exports", "show exports"]
+say = "Here are your exports."
+run = "open ~/Movies"
