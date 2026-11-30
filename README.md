@@ -33,7 +33,7 @@ Needs macOS and Python 3.11+ (`brew install python`, see https://brew.sh). A USB
 
 ```bash
 git clone <this repo> homebase && cd homebase
-./install.sh           # makes .venv, installs packages, downloads the ~40 MB Vosk model
+./install.sh           # .venv + packages, the ~40 MB speech model and the ~100 MB Piper voice
 ```
 
 ## Use
@@ -61,6 +61,22 @@ Clap, talk and type for a bit. If claps are missed, lower `threshold` (loudness)
 **Brand names:** at start-up HOMEBASE lists the app names the speech model can't hear (like "WhatsApp"). Give those a sound-alike in `[aliases]`, e.g. `"whats app" = "WhatsApp"`.
 
 **Pick your mic:** HOMEBASE uses the system's default input. Choose your USB mic in System Settings → Sound → Input.
+
+## Optional: AI for questions and anything it didn't understand
+
+Off by default, so HOMEBASE stays offline. Turn it on with `ai = true` in `[features]`. Then:
+
+- **"hey mini, ask how many frames is three seconds at 24 fps"** gets a short spoken answer
+- anything HOMEBASE doesn't understand goes to the AI too. It can answer, or pick one of HOMEBASE's own commands (e.g. "I can't hear anything" → volume up). It can **never** run goodnight or your commands with `run`, and it can't do anything you couldn't say yourself.
+
+Supported: **Claude**, **ChatGPT** and **DeepSeek** (Ollama, free and local, is coming). They're tried in the order of `[ai] providers`. Add an API key once; it's stored in the macOS Keychain, not in `config.toml`:
+
+```bash
+./install.sh --claude          # only for Claude: installs the Anthropic SDK
+./run.sh --set-key claude      # or: openai, deepseek
+```
+
+Only the *text* of what you said is sent to the AI company, never audio. Each question costs a fraction of a cent on your own account with that provider.
 
 ## Trigger it from anything: Stream Deck, scripts, Shortcuts
 
@@ -103,7 +119,7 @@ Your commands win over built-in ones with the same phrase.
 More settings:
 
 - `voice` / `rate`: the macOS voice and its speed. Try `say -v '?'` in Terminal for the list (Daniel, Fred, Ralph, Zarvox...)
-- `tts`: want a natural-sounding voice? Run `./install.sh --piper` (~100 MB, offline neural voice, nothing goes in the repo). With `tts = "auto"` it's used automatically. It loads per sentence, so it holds no RAM in between.
+- `tts`: the installer sets up **Piper**, a natural-sounding offline voice (~100 MB in `models/`, nothing goes in the repo), and `tts = "auto"` uses it. It loads per sentence, so it holds no RAM in between. Want the lightest setup? `./install.sh --no-piper` and the built-in macOS voices are used.
 - `greeting`: what it says when you come home
 - `[aliases]`: your own names for apps ("editor" → VS Code)
 - `[goodnight]`: countdown length, which apps stay open, mute and screen off
@@ -133,7 +149,7 @@ How it's laid out (`homebase/`):
 - `clap.py`: clap detection · `commands.py`: sentence → intent (plain rules, no AI)
 - `apps.py`: finds and fuzzy-matches apps · `reminders.py`: reminder/timer parsing and storage
 - `schedule.py`: repeating announcements · `exports.py`: finished-render watcher · `projects.py`: new project folders
-- `server.py`: the local HTTP endpoint · `actions.py`: everything that touches macOS (the one file a Linux port would swap)
+- `ai.py`: optional AI providers · `server.py`: the local HTTP endpoint · `actions.py`: everything that touches macOS (the one file a Linux port would swap)
 
 ## License
 

@@ -37,7 +37,7 @@ def silence(seconds: float) -> np.ndarray:
     return (np.random.default_rng(0).normal(0, 60, int(16000 * seconds))).astype(np.int16)
 
 
-def run(*parts) -> list[str]:
+def run(*parts, ai_on: bool = False) -> list[str]:
     """Play the parts into HOMEBASE's main loop; return the commands it handled."""
     audio = np.concatenate([silence(0.5), *parts, silence(2.5)])
     handled, done = [], threading.Event()
@@ -60,7 +60,7 @@ def run(*parts) -> list[str]:
 
     sys.modules["sounddevice"] = types.SimpleNamespace(InputStream=Mic)
     c = load_config()
-    c["features"].update(http=False, schedule=False, exports=False, disk=False)
+    c["features"].update(http=False, schedule=False, exports=False, disk=False, ai=ai_on)
     a = Assistant(c, dry_run=True)
     a.mac.beep = lambda: None
     a.handle = lambda text: handled.append(text)
@@ -88,6 +88,13 @@ heard = run(speech(f"{WAKE}, remind me in ten minutes to check the export"))
 r = parse_reminder(heard[0]) if heard else None
 check("wake + reminder keeps the free words", r and (round((r.due - time.time()) / 60), r.message),
       (10, "check the export"))
+heard = run(speech(f"{WAKE}, how tall is the eiffel tower"), ai_on=True)
+check("unknown question goes on as free text (for the AI)",
+      bool(heard) and "eiffel" in heard[0] and not heard[0].startswith("hey"), True)
+heard = run(speech("I really think the weather is nice today"), silence(0.15),
+            speech(f"{WAKE}, how tall is the eiffel tower"), ai_on=True)
+check("talk right before the wake word is cut off (never sent to the AI)",
+      bool(heard) and "eiffel" in heard[0] and "weather" not in heard[0], True)
 check("normal talk does nothing",
       run(speech("hey, how are you doing today? I think the computer is slow again."),
           silence(0.8), speech("Let's open the window, it's warm in here.")), [])

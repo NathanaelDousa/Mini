@@ -4,9 +4,9 @@
 
 [assistant]
 name = "Mini"
-# Voice engine: "say" = built-in macOS voices (light, no download)
-#               "piper" = natural neural voice, offline (./install.sh --piper, ~100 MB download)
-#               "auto"  = Piper if installed, otherwise say
+# Voice engine: "auto"  = Piper if installed (it is by default), otherwise say
+#               "piper" = natural neural voice, offline (~100 MB, installed by ./install.sh)
+#               "say"   = built-in macOS voices (lightest; ./install.sh --no-piper skips Piper)
 tts = "auto"
 piper_voice = "models/piper/en_US-lessac-medium.onnx"
 # macOS voice for "say". Run `say -v '?'` to list them. Retro picks: Fred, Ralph, Trinoids, Zarvox
@@ -24,6 +24,7 @@ screen = true         # "go to sleep", "lock"
 reminders = true      # reminders and timers
 goodnight = true      # goodnight routine
 welcome = true        # greeting when you come back
+ai = false            # AI for questions + anything not understood (see [ai]; sends text online)
 wake = true           # wake word: "hey mini, what time is it" (see [wake])
 spotify = true        # "next song", "pause the music", "what's playing"
 disk = true           # "how much space is left" + a warning when the disk gets full
@@ -78,10 +79,30 @@ template = ""           # e.g. "~/Movies/Templates/Short.prproj": copied and ope
 # then the command. Two or three syllables that don't come up in normal talk work best.
 phrase = "hey mini"
 
+[ai]
+# "hey mini, ask how many frames is three seconds at 24 fps", or anything HOMEBASE doesn't
+# understand. The AI can answer, or pick one of the commands above (never goodnight or
+# commands with `run`). Only the text of what you said is sent, never audio.
+# Providers are tried in this order; one without an API key is skipped.
+#   claude, openai (ChatGPT), deepseek. Ollama (free, local) is coming and will go first.
+# Add a key (stored in the macOS Keychain, not here): ./run.sh --set-key claude
+providers = ["claude", "openai", "deepseek"]
+timeout = 15            # seconds per provider before trying the next
+
+[ai.claude]             # needs ./install.sh --claude
+model = "claude-opus-5-5"   # or "claude-haiku-5-5": faster and much cheaper, less smart
+effort = "low"              # low = quick answers; medium/high think longer
+
+[ai.openai]
+model = "gpt-4o-mini"       # check platform.openai.com/docs/models for current names
+
+[ai.deepseek]
+model = "deepseek-flash"     # or "deepseek-v4-pro": smarter, slower
+
 [listen]
 # Which mic to use: part of its name, e.g. "MacBook" or "USB". Empty = the Mac's default
 # input (careful: AirPods become the default when they connect). Names: ./run.sh --mics
-device = "MacBook"
+device = ""
 # How long to wait for a voice command after the double clap
 max_seconds = 6
 model_path = "models/vosk-model-small-en-us-0.15"

@@ -5,3 +5,4 @@ reminders.tmp
 homebase.log
 __pycache__/
 .DS_Store
+config.local.toml

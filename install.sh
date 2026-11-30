@@ -1,5 +1,5 @@
 #!/bin/bash
-# HOMEBASE installer for macOS (Apple Silicon). Run once: ./install.sh
+# HOMEBASE installer for macOS (Apple Silicon). Run once: ./install.sh [--no-piper] [--claude]
 set -e
 cd "$(dirname "$0")"
 
@@ -23,15 +23,21 @@ if [ ! -d "models/$MODEL" ]; then
   unzip -q "models/$MODEL.zip" -d models && rm "models/$MODEL.zip"
 fi
 
-# Optional natural voice: ./install.sh --piper   (other voices: https://rhasspy.github.io/piper-samples)
+# Natural Piper voice, on by default (skip with --no-piper). Other voices: https://rhasspy.github.io/piper-samples
 PIPER_VOICE=en_US-lessac-medium
-if [ "$1" = "--piper" ] && [ ! -f "models/piper/$PIPER_VOICE.onnx" ]; then
-  echo "▶ Installing Piper and the $PIPER_VOICE voice (~100 MB)..."
+if [[ " $* " != *" --no-piper "* ]] && [ ! -f "models/piper/$PIPER_VOICE.onnx" ]; then
+  echo "▶ Installing the Piper voice (~100 MB)..."
   ./.venv/bin/pip install piper-tts -q
   mkdir -p models/piper
   BASE=https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium
   curl -L -o "models/piper/$PIPER_VOICE.onnx" "$BASE/$PIPER_VOICE.onnx"
   curl -L -o "models/piper/$PIPER_VOICE.onnx.json" "$BASE/$PIPER_VOICE.onnx.json"
+fi
+
+# Optional: Claude as the AI ([ai] in config.toml). ChatGPT and DeepSeek need nothing extra.
+if [[ " $* " == *" --claude "* ]]; then
+  echo "▶ Installing the Anthropic SDK for Claude..."
+  ./.venv/bin/pip install anthropic -q
 fi
 
 chmod +x run.sh autostart.sh

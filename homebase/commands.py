@@ -29,7 +29,7 @@ clear my reminders|clear my timers|cancel my reminders|cancel the timer
 # Starts of commands whose rest can be any words: the grammar hears the start, then the
 # audio is re-read without a grammar (see FREE_TEXT in main.py).
 FREE_STARTS = ["remind me", "set a timer", "set a timer for", "set a reminder", "timer for",
-               "start a timer", "start a timer for"]
+               "start a timer", "start a timer for", "ask", "ask you", "question"]
 PROJECT_STARTS = ["new project", "create a new project", "make a new project", "new project called"]
 
 
@@ -59,6 +59,7 @@ def snap(heard: str, phrases: list[str], cutoff: float = 75) -> str:
 class Intent:
     action: str          # open | close | custom | volume | time | sleep | lock | hello | cancel | unknown | ...
     target: str = ""
+    fallback: bool = False   # nothing matched; the text was only guessed to be an app name
 
 
 def normalize(text: str) -> str:
@@ -77,6 +78,9 @@ def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
         return Intent("unknown")
     if t in custom:
         return Intent("custom", custom[t])
+    m = re.match(r"^(ask|question)( you)?\b\s*(.*)$", t)
+    if m:
+        return Intent("ask", m.group(3))
 
     if t in {"nevermind", "never mind", "cancel", "nothing"}:
         return Intent("cancel")
@@ -140,4 +144,4 @@ def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
         return Intent("lock")
 
     # Just saying an app name ("premiere pro") also opens it
-    return Intent("open", t)
+    return Intent("open", t, fallback=True)

@@ -248,5 +248,79 @@ m._run = lambda *cmd, wait=True: said.append(cmd)
 m.say("hi")
 check("broken Piper falls back to say (with rate)", said, [("say", "-v", "Daniel", "-r", "160", "hi")])
 
+# ── AI (fake providers, no network) ──
+import http.server
+
+from homebase import ai
+
+check("parse 'ask ...'", parse("ask how many frames is three seconds", PHRASES).action, "ask")
+check("unknown text is a fallback guess", parse("how tall is the eiffel tower", PHRASES).fallback, True)
+check("explicit open is not a fallback", parse("open banana", PHRASES).fallback, False)
+
+cfg = load_config()
+cfg["features"]["ai"] = True
+a = Assistant(cfg, dry_run=True)
+for cmd, ok in [("pause the music", True), ("what time is it", True), ("chill mode", True),
+                ("goodnight", False), ("close everything", False), ("exports", False),   # exports has `run`
+                ("open banana", False), ("remind me in five minutes to stretch", True),
+                ("remind me to stretch", False), ("rm -rf /", False), ("ask something", False)]:
+    check(f"AI may run {cmd!r}: {ok}", a.ai_command_ok(cmd), ok)
+
+said, ran = [], []
+a.say = said.append
+real_handle = a._handle
+a._handle = lambda text: (ran.append(text), real_handle(text))[1]
+for reply, want_said, want_ran in [
+    ({"command": "pause the music", "answer": ""}, [], ["pause the music"]),
+    ({"command": "goodnight", "answer": ""}, [cfg["assistant"]["not_understood"]], []),
+    ({"command": "", "answer": "Seventy-two frames."}, ["Seventy-two frames."], []),
+    (None, ["Sorry, I couldn't reach the AI."], []),
+]:
+    said.clear(); ran.clear()
+    ai.ask = lambda c, s, t, r=reply: r
+    a.ask_ai("whatever")
+    check(f"AI reply {reply} -> runs {want_ran}, says {want_said}", (ran, said), (want_ran, want_said))
+
+said.clear()
+asked = []
+ai.ask = lambda c, s, t: asked.append(t) or {"command": "", "answer": "About 330 metres."}
+real_handle("how tall is the eiffel tower")
+check("not understood -> asks the AI", (asked, said), (["how tall is the eiffel tower"], ["About 330 metres."]))
+cfg["features"]["ai"] = False
+said.clear()
+real_handle("how tall is the eiffel tower")
+check("AI off -> can't find", said, ["I can't find how tall is the eiffel tower"])
+
+importlib_ai = __import__("importlib").reload(ai)          # undo the fakes above
+got = []
+
+
+class FakeAPI(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        got.append((self.path, self.headers["Authorization"],
+                    json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+        body = json.dumps({"choices": [{"message": {"content": '{"command": "", "answer": "hi"}'}}]}).encode()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+api = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeAPI)
+threading = __import__("threading")
+threading.Thread(target=api.serve_forever, daemon=True).start()
+url = f"http://127.0.0.1:{api.server_address[1]}"
+ai.api_key = lambda p: {"deepseek": "sk-test"}.get(p, "")      # claude/openai: no key -> skipped
+reply = ai.ask({"providers": ["claude", "openai", "deepseek"], "deepseek": {"model": "deepseek-chat", "url": url}},
+               "system", "hello")
+check("AI: skips providers without a key, uses the next", reply, {"command": "", "answer": "hi"})
+check("AI: OpenAI-style request (path, key, JSON mode, model)",
+      (got[0][0], got[0][1], got[0][2]["response_format"], got[0][2]["model"]),
+      ("/chat/completions", "Bearer sk-test", {"type": "json_object"}, "deepseek-chat"))
+check("AI: nothing configured -> None", ai.ask({"providers": ["openai"]}, "s", "t"), None)
+api.shutdown()
+
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)

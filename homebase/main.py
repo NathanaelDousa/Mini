@@ -12,12 +12,15 @@ import json
 import os
 import queue
 import shutil
+import subprocess
 import sys
 import threading
 import time
 import tomllib
 import urllib.error
 import urllib.request
+
+from rapidfuzz import fuzz
 from datetime import datetime
 from pathlib import Path
 
@@ -26,7 +29,8 @@ from .apps import AppIndex
 from .clap import ClapDetector
 from .commands import Intent, grammar_phrases, normalize, parse, snap
 from .reminders import ReminderStore, describe, parse_reminder
-from . import server
+from . import ai, server
+from .commands import FIXED_PHRASES
 from .exports import ExportWatcher, spoken_name
 from .projects import create_project
 from .schedule import due_entries
@@ -39,14 +43,29 @@ BLOCK = 512          # 32 ms per block
 FEATURE = {"open": "apps", "close": "apps", "volume": "volume", "time": "time", "sleep": "screen",
            "lock": "screen", "remind": "reminders", "reminders_list": "reminders",
            "reminders_clear": "reminders", "goodnight": "goodnight", "music": "spotify",
-           "disk": "disk", "project": "projects"}
+           "disk": "disk", "project": "projects", "ask": "ai"}
 # Commands whose text can be any words, so the audio is re-read without the command vocabulary.
-FREE_TEXT = {"remind", "project"}
+FREE_TEXT = {"remind", "project", "ask"}
 
 
 def load_config() -> dict:
+    """config.toml, with your own config.local.toml (not in git) on top of it."""
     with open(ROOT / "config.toml", "rb") as f:
-        return tomllib.load(f)
+        cfg = tomllib.load(f)
+    local = ROOT / "config.local.toml"
+    if local.exists():
+        with open(local, "rb") as f:
+            merge(cfg, tomllib.load(f))
+    return cfg
+
+
+def merge(base: dict, extra: dict) -> None:
+    """Deep-merge: [features] ai = true in the local file changes only that one setting."""
+    for k, v in extra.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            merge(base[k], v)
+        else:
+            base[k] = v
 
 
 class Assistant:
@@ -105,6 +124,10 @@ class Assistant:
         with self.handle_lock:      # voice, typing and HTTP commands can arrive at the same time
             return self._handle(text)
 
+    def handle_unlocked(self, text: str) -> Intent:
+        """For a command decided while already inside handle() (the AI's pick)."""
+        return self._handle(text)
+
     def _handle(self, text: str) -> Intent:
         intent = parse(text, self.phrases)
         print(f"  heard: {text!r} -> {intent.action} {intent.target}")
@@ -113,7 +136,9 @@ class Assistant:
             self.say(self.cfg["assistant"]["not_understood"])
         elif intent.action in ("open", "close"):
             app = self.apps.resolve(intent.target)
-            if not app:
+            if not app and intent.fallback and self.on("ai"):
+                self.ask_ai(text)                  # not a command we know: let the AI try
+            elif not app:
                 self.say(f"I can't find {intent.target}")
             elif intent.action == "open":
                 self.say(f"Opening {app}")
@@ -161,6 +186,8 @@ class Assistant:
             self.say(f"You have {self.free_gb()} gigabytes free.")
         elif intent.action == "project":
             self.new_project(intent.target)
+        elif intent.action == "ask":
+            self.ask_ai(intent.target) if intent.target else self.say("What's your question?")
         elif intent.action == "hello":
             self.say("At your service.")
         elif intent.action == "cancel":
@@ -168,6 +195,56 @@ class Assistant:
         else:
             self.say(self.cfg["assistant"]["not_understood"])
         return intent
+
+    # ── AI ──
+    def ai_command_ok(self, command: str) -> bool:
+        """Only commands you could say yourself, and never goodnight or your `run` commands."""
+        intent = parse(command, self.phrases)
+        if intent.action in ("goodnight", "unknown", "ask", "cancel") or not self.on(FEATURE.get(intent.action)):
+            return False
+        if intent.action == "custom":
+            return "run" not in self.commands[intent.target]
+        if intent.action in ("open", "close"):
+            return not intent.fallback and self.apps.resolve(intent.target) is not None
+        if intent.action == "remind":
+            return parse_reminder(command) is not None
+        return True
+
+    def ai_prompt(self) -> str:
+        blocked = {"goodnight", "good night", "night mode", "close everything", "shut everything down"}
+        fixed = [p for p in FIXED_PHRASES if p not in blocked]
+        custom = [n for n, c in self.commands.items() if "run" not in c]
+        name = self.cfg["assistant"]["name"]
+        return (f"You are {name}, a voice assistant on a Mac. The user's words come from speech recognition "
+                "and may be misheard; guess what they meant. Reply with JSON only: "
+                '{"command": "...", "answer": "..."}.\n'
+                "If they want something done that is in the command list, put it in \"command\" exactly as "
+                "written there (fill in <app>, <time>, <message>) and leave \"answer\" empty. Otherwise leave "
+                "\"command\" empty and put a reply in \"answer\": at most two short sentences, written to be "
+                "spoken aloud (no lists, markdown or emoji). If you don't know, say so briefly. "
+                "Never ask a question back: there is no conversation, the user can't reply.\n\n"
+                f"Commands: {', '.join(fixed)}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>, "
+                "remind me in <number> minutes to <message>, remind me at <time> to <message>, "
+                "new project <name>.\n"
+                f"Apps: {', '.join(self.apps.apps)}.")
+
+    def ask_ai(self, text: str) -> None:
+        if not self.on("ai"):
+            return self.say(self.cfg["assistant"]["not_understood"])
+        # Say "One moment" only if the answer takes a while.
+        wait = threading.Timer(3.0, self.say, ["One moment."])
+        wait.start()
+        reply = ai.ask(self.cfg.get("ai", {}), self.ai_prompt(), text)
+        wait.cancel()
+        if reply is None:
+            return self.say("Sorry, I couldn't reach the AI.")
+        print(f"  AI: {reply}")
+        if reply["command"] and self.ai_command_ok(reply["command"]):
+            self.handle_unlocked(reply["command"])
+        elif reply["answer"]:
+            self.say(reply["answer"])
+        else:
+            self.say(self.cfg["assistant"]["not_understood"])
 
     def start_background(self) -> None:
         """Time-based checks and the HTTP endpoint, if their features are on."""
@@ -354,8 +431,8 @@ class Assistant:
         rec = new_rec()
         audio = list(heard or [])
         for chunk in audio:
-            if rec.AcceptWaveform(chunk) and (text := self.strip_wake(json.loads(rec.Result())["text"])):
-                return snap(text, self.grammar), audio
+            if rec.AcceptWaveform(chunk) and (text := self.heard_command(json.loads(rec.Result())["text"])):
+                return text, audio
         deadline = time.time() + self.cfg["listen"]["max_seconds"]
         while time.time() < deadline:
             try:
@@ -363,9 +440,23 @@ class Assistant:
             except queue.Empty:
                 continue
             audio.append(data)
-            if rec.AcceptWaveform(data) and (text := self.strip_wake(json.loads(rec.Result())["text"])):
-                return snap(text, self.grammar), audio
-        return snap(self.strip_wake(json.loads(rec.FinalResult())["text"]), self.grammar), audio
+            if rec.AcceptWaveform(data) and (text := self.heard_command(json.loads(rec.Result())["text"])):
+                return text, audio
+        return self.heard_command(json.loads(rec.FinalResult())["text"]), audio
+
+    def heard_command(self, raw: str) -> str:
+        """A recognizer result -> the command, "" (nothing yet: silence or only the wake phrase),
+        or "[unk]" (you said something, but not a command HOMEBASE knows)."""
+        if text := self.strip_wake(raw):
+            text = snap(text, self.grammar)
+            # The grammar forces any speech into its own words ("how tall is the eiffel tower" ->
+            # "how tool is the"). Only trust it if that's a sentence we know or a real command.
+            if text in self.grammar or not parse(text, self.phrases).fallback:
+                return text
+            return "[unk]"
+        i = f" {raw} ".find(f" {self.wake_phrase} ")
+        rest = raw[i + len(self.wake_phrase):] if i >= 0 else raw
+        return "[unk]" if "[unk]" in rest else ""
 
     @staticmethod
     def transcribe(audio: list[bytes], new_rec) -> str:
@@ -386,7 +477,10 @@ class Assistant:
         if use_wake or "listen" in actions.values():   # the speech model only loads if needed
             command_rec, free_rec, new_wake_rec = self.make_recognizers()
         wake_rec = new_wake_rec() if use_wake else None
+        if wake_rec:
+            wake_rec.SetWords(True)                   # word start times: to cut audio at the wake phrase
         utterance: list[bytes] = []                   # audio since the wake recognizer's last result
+        fed = 0                                       # blocks given to wake_rec since its last Reset()
         self.q = q = queue.Queue()
         self.mac.keep_awake(os.getpid())
         self.start_background()
@@ -407,13 +501,19 @@ class Assistant:
                 if wake_rec and not action:
                     # Stage 1: a tiny recognizer that only knows the wake phrase (cheap to run all day).
                     utterance.append(bytes(block))
+                    fed += 1
                     if not wake_rec.AcceptWaveform(utterance[-1]):
                         del utterance[:-300]              # keep at most ~10 s
                         continue
-                    heard = json.loads(wake_rec.Result()).get("text", "")
+                    result = json.loads(wake_rec.Result())
                     audio, utterance = utterance, []
-                    if f" {self.wake_phrase} " not in f" {heard} ":   # "[unk] hey mini [unk]" is fine
+                    start = self.wake_start(result)
+                    if start is None:
                         continue
+                    # Keep only audio from the wake phrase on: what was said before it is none of
+                    # our business (and must never reach an online AI).
+                    first = fed - len(audio)                  # block number of audio[0]
+                    audio = audio[max(0, int(start * RATE / BLOCK) - first - 3):]
                     print(f"🗣  {self.wake_phrase}!")
                     self.mac.wake_display()
                     self.unmute_after_goodnight()
@@ -437,7 +537,7 @@ class Assistant:
                     q.queue.clear()
                 if wake_rec:
                     wake_rec.Reset()
-                    utterance = []
+                    utterance, fed = [], 0
                 det.reset()
                 det.quiet_until = det.t + c["cooldown"]  # don't hear our own voice's echo as claps
 
@@ -445,6 +545,15 @@ class Assistant:
         c = self.cfg["clap"]
         return ClapDetector(RATE, BLOCK, c["threshold"], c["min_gap"], c["max_gap"], c["max_clap_length"],
                             c["cooldown"], c.get("min_sharpness", 0.3))
+
+    def wake_start(self, result: dict) -> float | None:
+        """When the wake phrase began (seconds since the recognizer's last reset), or None."""
+        words = [w["word"] for w in result.get("result", [])]
+        wake = self.wake_phrase.split()
+        for i in range(len(words) - len(wake) + 1):
+            if words[i:i + len(wake)] == wake:
+                return result["result"][i]["start"]
+        return None
 
     def safely(self, fn, *args) -> None:
         """One command going wrong shouldn't stop HOMEBASE listening."""
@@ -463,15 +572,26 @@ class Assistant:
             with self.q.mutex:       # word keep everything: you may already be saying the command.
                 self.q.queue.clear()
         text, audio = self.listen_for_command(command_rec, audio)
-        # Reminder messages and project names can be any words, so re-read the audio without
-        # the command-only vocabulary to catch "...to call mom".
-        action = parse(text, self.phrases).action if text else ""
-        if action in FREE_TEXT and self.on(FEATURE[action]):
-            free = self.finish_sentence(audio, free_rec)
-            start = free.find(text.split()[0])           # skip "hey mini" and anything before the command
-            text = free[start:] if start >= 0 else text
+        print(f"  (commands heard {text!r} in {len(audio) * BLOCK / RATE:.1f} s of audio)")
+        if text == "[unk]":          # speech, but no command we know: the AI may understand it
+            text = ""
+            if self.on("ai"):
+                free = self.finish_sentence(audio, free_rec)
+                print(f"  (free listening heard {free!r})")
+                text = self.drop_wake(free)
+        else:
+            # Reminder messages and project names can be any words, so re-read the audio without
+            # the command-only vocabulary to catch "...to call mom".
+            action = parse(text, self.phrases).action if text else ""
+            if action in FREE_TEXT and self.on(FEATURE[action]):
+                free = self.finish_sentence(audio, free_rec)
+                print(f"  (free listening heard {free!r})")
+                start = free.find(text.split()[0])       # skip "hey mini" and anything before the command
+                text = free[start:] if start >= 0 else text
         if text:
             self.handle(text)
+        else:                        # never go silent: say we missed it
+            self.say(self.cfg["assistant"]["not_understood"])
 
     def finish_sentence(self, audio: list[bytes], free_rec) -> str:
         """Transcribe `audio` without a grammar and keep reading the mic while you're still
@@ -491,6 +611,13 @@ class Assistant:
                 parts.append(json.loads(rec.Result())["text"])
         parts.append(json.loads(rec.FinalResult())["text"])
         return " ".join(" ".join(parts).split())
+
+    def drop_wake(self, text: str) -> str:
+        """Free transcription may spell the wake phrase oddly ("hey many"): drop it if it's close."""
+        words, n = text.split(), len(self.wake_phrase.split())
+        if len(words) >= n and fuzz.ratio(" ".join(words[:n]), self.wake_phrase) >= 60:
+            words = words[n:]
+        return " ".join(words)
 
     def strip_wake(self, text: str) -> str:
         """'[unk] hey mini what time is it' -> 'what time is it'"""
@@ -537,7 +664,15 @@ def cli() -> None:
     ap.add_argument("--mics", action="store_true", help="list microphones")
     ap.add_argument("--dry-run", action="store_true", help="print actions instead of doing them")
     ap.add_argument("--do", metavar="TEXT", help='run one command and exit, e.g. --do "work mode"')
+    ap.add_argument("--set-key", metavar="PROVIDER", choices=sorted(ai.ENV_KEYS),
+                    help="store an AI API key in the macOS Keychain: claude, openai or deepseek")
     args = ap.parse_args()
+    if args.set_key:
+        print(f"Paste your {args.set_key} API key when asked (input is hidden). It goes into the macOS "
+              "Keychain, not into config.toml.")
+        # -w as the last option makes `security` prompt for it itself, so the key never passes through us.
+        sys.exit(subprocess.run(["security", "add-generic-password", "-U", "-a", "homebase",
+                                 "-s", ai.keychain_service(args.set_key), "-w"]).returncode)
     cfg = load_config()
     if args.do and not args.dry_run:
         try:
