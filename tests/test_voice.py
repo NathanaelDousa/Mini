@@ -16,6 +16,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from homebase.main import ROOT, Assistant, load_config
+
+# Tests must never write the real state.json (chart, recent activity, disk warning).
+_real_save_state = Assistant.save_state
+Assistant.save_state = lambda self, **changes: self.state.update(changes)
 from homebase.reminders import parse_reminder
 
 cfg = load_config()
@@ -99,6 +103,12 @@ check("talk right before the wake word is cut off (never sent to the AI)",
       bool(heard) and "eiffel" in heard[0] and "weather" not in heard[0], True)
 check("long pause after the wake word: asks again, then hears you",
       run(speech(WAKE), silence(4.5), speech("what time is it"), wait=3), ["what time is it"])
+check("sound-alikes don't wake it (honey, hi mini, mini hey)",
+      run(speech("honey, what time is it"), silence(1), speech("hi mini, open photoshop"), silence(1),
+          speech("mini hey, what time is it")), [])
+check("traffic question", run(speech(f"{WAKE}, how long to get home")), ["how long to get home"])
+heard = run(speech(f"{WAKE}, where is the nearest supermarket"))
+check("nearest place keeps the free word", bool(heard) and heard[0].endswith("supermarket"), True)
 check("normal talk does nothing",
       run(speech("hey, how are you doing today? I think the computer is slow again."),
           silence(0.8), speech("Let's open the window, it's warm in here.")), [])

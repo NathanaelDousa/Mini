@@ -11,13 +11,14 @@ import tomllib
 from pathlib import Path
 
 FEATURES = ["apps", "volume", "time", "screen", "reminders", "goodnight", "welcome", "wake", "ai",
-            "spotify", "disk", "schedule", "exports", "projects", "http"]
+            "spotify", "disk", "schedule", "exports", "projects", "maps", "http"]
 PROVIDERS = ["claude", "openai", "deepseek"]
 
 # key -> how to check it: a type, a tuple of allowed values, or a nested dict.
 EDITABLE = {
     "assistant": {"name": str, "owner": str, "voice": str, "rate": int, "tts": ("auto", "piper", "say")},
     "wake": {"phrase": str},
+    "places": {"home": str, "work": str},
     "listen": {"device": str},
     "clap": {"double": str, "triple": str},
     "features": {f: bool for f in FEATURES},

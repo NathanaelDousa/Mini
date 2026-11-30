@@ -23,6 +23,19 @@ from .commands import grammar_phrases, parse, snap
 RATE = 16000
 BLOCK = 512          # 32 ms per block
 
+# Sound-alikes the wake recognizer may pick instead of the wake phrase. With only "hey mini" and
+# "unknown" to choose from, it forced "honey", "hi mini" and "hey man" into "hey mini" (33 false
+# wakes out of 60 test sentences -> 13, with every real "hey mini" still heard). Too close a
+# look-alike ("hey many", "minnie") would steal real wakes, so these are measured, not guessed.
+LOOKALIKES = {"hey mini": ["hi mini", "honey", "money", "hey mommy", "hey man", "a mini", "my knee"]}
+
+
+def lookalikes(wake: str) -> list[str]:
+    if wake in LOOKALIKES:
+        return LOOKALIKES[wake]
+    first, _, rest = wake.partition(" ")
+    return [f"hi {rest}", f"a {rest}", "hey man"] if first == "hey" and rest else []
+
 
 class Voice:
     def __init__(self, model_path: Path, wake_phrase: str, max_seconds: float, q: queue.Queue,
@@ -51,7 +64,9 @@ class Voice:
             self.command_grammar = json.dumps(phrases + woken + ["[unk]"])
 
     def new_wake(self):
-        rec = self.Rec(self.model, RATE, json.dumps([self.wake_phrase, "[unk]"]))
+        known = [p for p in lookalikes(self.wake_phrase)
+                 if all(self.model.vosk_model_find_word(w) >= 0 for w in p.split())]
+        rec = self.Rec(self.model, RATE, json.dumps([self.wake_phrase, *known, "[unk]"]))
         rec.SetWords(True)                    # word start times: to cut audio at the wake phrase
         return rec
 

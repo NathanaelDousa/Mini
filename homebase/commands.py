@@ -25,12 +25,15 @@ what's playing|what is playing|what song is this
 how much space is left|how much space do i have|disk space|how much free space
 what are my reminders|list my reminders|my reminders|show my reminders
 clear my reminders|clear my timers|cancel my reminders|cancel the timer
+how is the traffic to work|traffic to work|how long to work|how long to get to work|how long does it take to get to work
+how long to get home|how long does it take to get home|how is the traffic home|how long is the drive home
 """.replace("\n", "|").strip("|").split("|")
 # Starts of commands whose rest can be any words: the grammar hears the start, then the
 # audio is re-read without a grammar (see FREE_TEXT in main.py).
 FREE_STARTS = ["remind me", "set a timer", "set a timer for", "set a reminder", "timer for",
                "start a timer", "start a timer for", "ask", "ask you", "question"]
 PROJECT_STARTS = ["new project", "create a new project", "make a new project", "new project called"]
+NEAR_STARTS = ["where is the nearest", "nearest", "find the nearest", "closest", "where is the closest"]
 
 
 def grammar_phrases(app_names: list[str], custom: list[str], reminders: bool = True,
@@ -41,7 +44,7 @@ def grammar_phrases(app_names: list[str], custom: list[str], reminders: bool = T
         out += [name, f"open {name}", f"open the {name}", f"launch {name}", f"start {name}",
                 f"close {name}", f"quit {name}"]
     out += [f"start {c}" for c in custom]
-    starts = (FREE_STARTS if reminders else []) + (PROJECT_STARTS if projects else [])
+    starts = (FREE_STARTS if reminders else []) + (PROJECT_STARTS if projects else []) + NEAR_STARTS
     out += [f"{s} [unk]" for s in starts]
     return out
 
@@ -49,7 +52,7 @@ def grammar_phrases(app_names: list[str], custom: list[str], reminders: bool = T
 def snap(heard: str, phrases: list[str], cutoff: float = 75) -> str:
     """The recognizer can blend sentences ("open photo start"); pick the closest allowed one.
     Free-text commands (reminders, projects) are left alone: their words aren't in the grammar."""
-    if not heard or not phrases or heard.startswith(tuple(FREE_STARTS + PROJECT_STARTS)):
+    if not heard or not phrases or heard.startswith(tuple(FREE_STARTS + PROJECT_STARTS + NEAR_STARTS)):
         return heard
     best = process.extractOne(heard, phrases, scorer=fuzz.ratio, score_cutoff=cutoff)
     return best[0] if best else heard
@@ -110,6 +113,15 @@ def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
     if re.match(r"^whats?\b.*\b(playing|song)\b", t):
         return Intent("music", "now")
 
+    # Apple Maps: "how's the traffic to work", "how long to get home", "nearest supermarket"
+    m = (re.search(r"\b(?:traffic|how long|how far|drive|commute)\b.*?\bto (?:get |go |drive )?(?:to )?(?:the |my )?([a-z][a-z ]*)$", t)
+         or re.search(r"\b(?:traffic|drive|commute|how long)\b.*?\b(home|work)$", t))
+    if m:
+        return Intent("traffic", m.group(1))
+    m = (re.search(r"\b(?:nearest|closest)\s+(.+)$", t)
+         or re.search(r"^(?:find|where s|where is|is there)?\s*(?:a |an |the )?(.+?)\s+(?:nearby|near me|near here|close by|around here)$", t))
+    if m:
+        return Intent("near", m.group(1))
     if re.search(r"\b(disk space|storage|space left|free space|how much space)\b", t):
         return Intent("disk")
     # The name may be missing here: the speech grammar can't hear free words, so the

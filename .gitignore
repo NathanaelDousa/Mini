@@ -7,3 +7,6 @@ __pycache__/
 .DS_Store
 config.local.toml
 HOMEBASE.app/
+state.json
+state.tmp
+bin/

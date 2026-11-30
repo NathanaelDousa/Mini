@@ -32,6 +32,7 @@ disk = true           # "how much space is left" + a warning when the disk gets 
 schedule = true       # repeating announcements from [[schedule]] below
 exports = true        # "your export is done" for new renders in [exports] folders
 projects = true       # "new project retro mac"
+maps = true           # "how's the traffic to work", "nearest supermarket" (Apple Maps, see [places])
 http = true           # local endpoint for Stream Deck, scripts and `./run.sh --do "work mode"`
 
 [clap]
@@ -59,6 +60,13 @@ cooldown = 2.0
 host = "127.0.0.1"
 port = 8765
 token = ""
+
+[places]
+# For "how's the traffic to work", "how long to get home" and "nearest supermarket" (searched
+# around home). Uses Apple Maps: free, no key; these addresses are sent to Apple when you ask.
+# Put your real ones in config.local.toml (or the panel's Settings), not here.
+home = ""
+work = ""
 
 [disk]
 warn_gb = 20            # say something when free space drops below this

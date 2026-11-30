@@ -137,8 +137,17 @@
   dialog input { flex: 1; font: inherit; font-size: 16px; border: 0; background: var(--page); border-radius: 999px; padding: 13px 20px; color: var(--ink); }
   dialog input:focus { outline: 2px solid var(--ink); }
 
-  /* views (tabs) */
-  [data-view][hidden] { display: none; }
+  /* one board; each card says which tabs it belongs to (data-show), the tabs filter them */
+  .cards { display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); gap: 8px; }
+  .cards > * { min-width: 0; }
+  .board [data-show].away { display: none; }
+  .board[data-view="activity"] [data-show~="activity"], .board[data-view="settings"] #settingsForm { grid-column: 1 / -1; }
+  .board[data-view="modes"] .tile.extra { display: none; }
+  .board[data-view="modes"] .tile[aria-current] { box-shadow: inset 0 0 0 1.5px var(--ink); }
+  /* The animation: leaving cards fade out, staying cards glide to their new place (View Transitions). */
+  ::view-transition-group(*) { animation-duration: .42s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+  ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .28s; }
+  @media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none; } }
   .view-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin: 42px 0 22px; }
   .view-head p { margin: 0 0 6px; color: #3B362F; }
   h1 a { color: inherit; text-decoration: none; }
@@ -219,7 +228,7 @@
     .top { grid-template-columns: auto 1fr; }
     nav { grid-row: 2; grid-column: 1 / -1; overflow-x: auto; justify-self: stretch; }
     .hello { flex-direction: column; align-items: flex-start; margin-top: 26px; }
-    .row { grid-template-columns: minmax(0, 1fr); }
+    .row, .cards { grid-template-columns: minmax(0, 1fr); }
     .item { grid-template-columns: 40px minmax(0, 1fr) auto; } .item .state { display: none; }
     .item b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
     .big { font-size: 36px; }
@@ -274,17 +283,17 @@
     </div>
   </header>
 
-  <main data-view="dashboard">
-  <section class="hello">
-    <div>
-      <p id="sub">Connecting to HOMEBASE…</p>
-      <h1><a href="#settings" id="greeting" title="Change your name in Settings">Welcome back!</a></h1>
-    </div>
-    <button class="cta" data-open-command><svg><use href="#i-cmd"/></svg>Type a command</button>
-  </section>
-
-  <div class="row">
-    <article class="heat" aria-labelledby="todayTitle">
+  <main class="board" id="board" data-view="dashboard">
+    <section class="hello" style="view-transition-name:hello">
+      <div>
+        <p id="sub">Connecting to HOMEBASE…</p>
+        <h1 id="title"><a href="#settings" id="greeting" title="Change your name in Settings">Welcome back!</a></h1>
+      </div>
+      <button class="cta" data-open-command data-show="dashboard activity"><svg><use href="#i-cmd"/></svg>Type a command</button>
+      <a class="cta" href="#modes/new" data-show="modes">New mode</a>
+    </section>
+    <div class="cards">
+      <article class="heat" aria-labelledby="todayTitle" data-show="dashboard activity" style="view-transition-name:card-today">
       <div class="head">
         <h2 id="todayTitle">Today</h2>
         <div style="display:flex;gap:6px">
@@ -300,8 +309,7 @@
         <div class="xaxis"><span>00</span><span>03</span><span>06</span><span>09</span><span>12</span><span>15</span><span>18</span><span>21</span><span>24</span></div>
       </div>
     </article>
-
-    <article class="heat mic" aria-labelledby="micTitle">
+      <article class="heat mic" aria-labelledby="micTitle" data-show="dashboard" style="view-transition-name:card-mic">
       <div class="head">
         <h2 id="micTitle">Microphone</h2>
         <a class="glass" id="voice" href="#settings" title="Change the voice in Settings">Voice</a>
@@ -324,25 +332,12 @@
         </div>
       </a>
     </article>
-  </div>
-
-  <div class="row">
-    <section class="well" aria-labelledby="actTitle">
+      <section class="well" aria-labelledby="actTitle" data-show="dashboard activity" style="view-transition-name:card-recent">
       <div class="head"><h2 id="actTitle">Recent activity</h2><span class="muted" id="ai">AI off</span></div>
       <div id="items"><div class="empty-note">Nothing yet. Say “hey mini, what time is it”, or type a command.</div></div>
     </section>
-    <section class="tiles" id="tiles" aria-label="Modes and controls"></section>
-  </div>
-  </main>
-
-  <main data-view="modes" hidden>
-    <div class="view-head">
-      <div><p>Say “work mode”, or tap one on the dashboard. Each opens your apps and says a line.</p><h1>Modes</h1></div>
-      <a class="cta" href="#modes/new">New mode</a>
-    </div>
-    <div class="row">
-      <section class="well" aria-label="Your modes"><div id="modeList"></div></section>
-      <form class="card" id="modeForm" autocomplete="off">
+      <section class="tiles" id="tiles" aria-label="Modes and controls" data-show="dashboard modes" style="view-transition-name:card-tiles"></section>
+      <form class="card" id="modeForm" autocomplete="off" data-show="modes" style="view-transition-name:card-modeform">
         <h2 id="modeFormTitle">New mode</h2>
         <p class="note">Saving restarts HOMEBASE so it starts listening for the new words.</p>
         <label class="field"><span>Name: you say “<i id="modeSay">…</i> mode”</span>
@@ -359,16 +354,8 @@
         <div class="buttons"><button class="cta">Save mode</button><button type="button" class="ghost" id="mDelete">Delete mode</button>
           <span class="msg" id="mMsg" role="status"></span></div>
       </form>
-    </div>
-  </main>
-
-  <main data-view="reminders" hidden>
-    <div class="view-head">
-      <div><p>They ring with a sound, a notification and a spoken line, and survive a restart.</p><h1>Reminders</h1></div>
-    </div>
-    <div class="row">
-      <section class="well" aria-label="Upcoming reminders"><div id="remList"></div></section>
-      <form class="card" id="remForm" autocomplete="off">
+      <section class="well" aria-label="Upcoming reminders" data-show="reminders" style="view-transition-name:card-remlist"><div id="remList"></div></section>
+      <form class="card" id="remForm" autocomplete="off" data-show="reminders" style="view-transition-name:card-remform">
         <h2>New reminder</h2>
         <p class="note">Same as saying “hey mini, remind me in twenty minutes to…”.</p>
         <label class="field"><span>Remind me to</span><input id="rWhat" required maxlength="120" placeholder="check the export"></label>
@@ -379,21 +366,7 @@
         </div>
         <div class="buttons"><button class="cta">Add reminder</button><span class="msg" id="rMsg" role="status"></span></div>
       </form>
-    </div>
-  </main>
-
-  <main data-view="activity" hidden>
-    <div class="view-head">
-      <div><p>What HOMEBASE heard and did since it last started (the last 12).</p><h1>Activity</h1></div>
-    </div>
-    <section class="well"><div id="allItems"></div></section>
-  </main>
-
-  <main data-view="settings" hidden>
-    <div class="view-head">
-      <div><p>Saved in config.local.toml. HOMEBASE restarts for a moment to use them.</p><h1>Settings</h1></div>
-    </div>
-    <form id="settingsForm" autocomplete="off">
+      <form id="settingsForm" autocomplete="off" data-show="settings" style="view-transition-name:card-settings">
       <div class="settings">
         <section class="card">
           <h2>You</h2><p class="note">For the greeting on the dashboard.</p>
@@ -415,6 +388,11 @@
           <label class="field"><span>Triple clap</span><select id="sTriple"></select></label>
         </section>
         <section class="card">
+          <h2>Places</h2><p class="note">For “how's the traffic to work” and “nearest supermarket”. Apple Maps, no key; the addresses go to Apple when you ask.</p>
+          <label class="field"><span>Home address</span><input id="sHome" maxlength="150" placeholder="Street 1, City" autocomplete="street-address"></label>
+          <label class="field"><span>Work address</span><input id="sWork" maxlength="150" placeholder="Street 2, City"></label>
+        </section>
+        <section class="card">
           <h2>Features</h2><p class="note">Off means not loaded, and its commands are ignored.</p>
           <div id="sFeatures"></div>
         </section>
@@ -426,6 +404,7 @@
       </div>
       <div class="savebar"><span class="msg" id="sMsg" role="status" style="color:#fff">Change anything above, then save.</span><button class="cta">Save and restart</button></div>
     </form>
+    </div>
   </main>
 </div>
 <div class="restarting" id="restarting" hidden role="status">Restarting HOMEBASE…</div>
@@ -526,15 +505,16 @@
     setHTML($("tiles"), s.commands.map(c => {
       const n = c.open.length;
       const val = n ? `${n}<span class="fade"> app${n === 1 ? "" : "s"}</span>` : `1<span class="fade"> script</span>`;
-      return `<div class="tile"><button class="tile-run" data-run="${esc(c.name)}" title="Run ${esc(c.name)} mode">
+      const picked = view === "modes" && c.name === editing ? ' aria-current="true"' : "";
+      return `<div class="tile"${picked}><button class="tile-run" data-run="${esc(c.name)}" title="Run ${esc(c.name)} mode">
         <div class="head"><h3>${esc(cap(c.name))} mode</h3><span style="width:30px"></span></div>
         <div><div class="val">${val}</div><small>${esc(c.open.join(", ") || c.say || "Runs your command")}</small></div></button>
         <a class="edit" style="position:absolute;top:14px;right:14px;margin:0" href="#modes/${encodeURIComponent(c.name)}"
            aria-label="Edit ${esc(c.name)} mode">${icon("edit")}</a></div>`;
     }).join("") + `<a class="tile new" href="#modes/new">${icon("plus")}New mode</a>` + `
-      <div class="tile"><div class="head"><h3>Disk</h3>${icon("disk")}</div>
+      <div class="tile extra"><div class="head"><h3>Disk</h3>${icon("disk")}</div>
         <div><div class="val">${whole}<span class="fade">.${dec} GB</span></div><small>free right now</small></div></div>
-      <div class="tile"><div class="head"><h3>Volume</h3>${icon("sound")}</div>
+      <div class="tile extra"><div class="head"><h3>Volume</h3>${icon("sound")}</div>
         <div class="vol"><button data-do="volume down" aria-label="Volume down">${icon("minus")}</button>
           <button data-do="mute" aria-label="Mute">${icon("mute")}</button>
           <button data-do="volume up" aria-label="Volume up">${icon("plus")}</button></div></div>`);
@@ -543,17 +523,17 @@
   function render(s) {
     state = s;
     const on = s.listening && !s.paused;
-    $("greeting").textContent = greeting(s.owner);
     $("avatar").textContent = (s.owner || s.name).charAt(0).toUpperCase();
     $("avatar").classList.toggle("on", on);
-    $("sub").textContent = s.paused ? `${s.name}'s microphone is off.`
-      : on ? (s.wake ? `${s.name} is listening for “${s.wake}”.` : `${s.name} is listening for claps.`)
-      : `${s.name} is running in typing mode.`;
+    heading(s);
 
     const total = s.activity.reduce((a, b) => a + b, 0);
     $("total").innerHTML = `${total}<span class="fade"> command${total === 1 ? "" : "s"}</span>`;
     const lastHeard = s.recent.filter(r => r.heard).at(-1);
-    $("last").innerHTML = icon("up") + (lastHeard ? `last at ${clock(lastHeard.t)}` : "nothing yet today");
+    const lastSlot = s.activity.findLastIndex(n => n > 0);    // the chart is kept per day, the list may be older
+    $("last").innerHTML = icon("up") + (lastHeard && new Date(lastHeard.t * 1000).toDateString() === new Date().toDateString()
+      ? `last at ${clock(lastHeard.t)}`
+      : lastSlot >= 0 ? `last around ${String(Math.floor(lastSlot / 4)).padStart(2, "0")}:${String(lastSlot % 4 * 15).padStart(2, "0")}` : "nothing yet today");
     renderChart(s.activity);
 
     $("micState").textContent = s.paused ? "Mic off" : on ? "Listening" : "Typing mode";
@@ -575,8 +555,7 @@
     $("l2").hidden = s.reminders.length < 3;
 
     $("ai").textContent = s.ai.length ? `AI: ${s.ai.map(cap).join(", ")}` : "AI off";
-    renderActivity(s);
-    renderActivity(s, $("allItems"), 12);
+    renderActivity(s, $("items"), view === "activity" ? 12 : 6);
     renderTiles(s);
     renderReminders(s);
   }
@@ -586,7 +565,7 @@
     try { s = await (await fetch("/status", { headers })).json(); }
     catch {                                  // only a failed request means HOMEBASE is down
       state = null;
-      $("sub").textContent = "HOMEBASE isn't running. Start it with ./run.sh, or from the menu bar icon.";
+      heading(null);
       $("micState").textContent = "Offline";
       $("avatar").classList.remove("on");
       return;
@@ -599,7 +578,7 @@
     const b = e.target.closest("[data-do], [data-run], [data-open-command]");
     if (!b) return;
     if (b.dataset.do) run(b.dataset.do);
-    else if (b.dataset.run) run(b.dataset.run);
+    else if (b.dataset.run) view === "modes" ? location.hash = `#modes/${encodeURIComponent(b.dataset.run)}` : run(b.dataset.run);
     else { $("commandText").value = ""; $("command").showModal(); }
   });
   $("commandForm").onsubmit = () => run($("commandText").value.trim());
@@ -615,19 +594,47 @@
   });
   $("bars").addEventListener("mouseleave", () => { tipSlot = null; renderChart(state?.activity || Array(96).fill(0)); });
 
-  // ── tabs ──
+  // ── tabs: filter the cards on one board ──
   const VIEWS = ["dashboard", "modes", "reminders", "activity", "settings"];
+  const HEADS = {
+    modes: ["Say “work mode”, or tap one to change it. Each opens your apps and says a line.", "Modes"],
+    reminders: ["They ring with a sound, a notification and a spoken line, and survive a restart.", "Reminders"],
+    activity: ["What HOMEBASE heard and did today.", "Activity"],
+    settings: ["Saved in config.local.toml. HOMEBASE restarts for a moment to use them.", "Settings"],
+  };
+  let view = "dashboard";
   async function route() {
     const [name, arg] = location.hash.slice(1).split("/");
-    const view = VIEWS.includes(name) ? name : "dashboard";
-    document.querySelectorAll("[data-view]").forEach(m => m.hidden = m.dataset.view !== view);
-    document.querySelectorAll("nav a").forEach(a =>
-      a.getAttribute("href") === `#${view}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-    window.scrollTo(0, 0);
-    if (view === "modes" || view === "settings") {
-      await loadSettings();
-      view === "modes" ? openMode(arg ? decodeURIComponent(arg) : null) : fillSettings();
+    const next = VIEWS.includes(name) ? name : "dashboard";
+    if (next === "modes" || next === "settings") await loadSettings();   // before the animation, so nothing jumps after
+    const apply = () => {
+      view = next;
+      $("board").dataset.view = next;
+      document.querySelectorAll("#board [data-show]").forEach(el =>
+        el.classList.toggle("away", !el.dataset.show.split(" ").includes(next)));
+      document.querySelectorAll("nav a").forEach(a =>
+        a.getAttribute("href") === `#${next}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+      if (next === "modes") openMode(arg ? decodeURIComponent(arg) : null);
+      if (next === "settings") fillSettings();
+      if (state) render(state); else heading(null);
+    };
+    const animate = view !== next && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (view !== next) window.scrollTo({ top: 0 });
+    animate ? document.startViewTransition(apply) : apply();
+  }
+  function heading(s) {
+    if (view !== "dashboard") {
+      $("sub").textContent = HEADS[view][0];
+      $("title").textContent = HEADS[view][1];
+      $("title")._html = null;                        // so the greeting is drawn again on the dashboard
+      return;
     }
+    if (!s) { $("sub").textContent = "HOMEBASE isn't running. Start it with ./run.sh, or from the menu bar icon."; return; }
+    const on = s.listening && !s.paused;
+    $("sub").textContent = s.paused ? `${s.name}'s microphone is off.`
+      : on ? (s.wake ? `${s.name} is listening for “${s.wake}”.` : `${s.name} is listening for claps.`)
+      : `${s.name} is running in typing mode.`;
+    setHTML($("title"), `<a href="#settings" title="Change your name in Settings">${esc(greeting(s.owner))}</a>`);
   }
   window.addEventListener("hashchange", route);
 
@@ -659,17 +666,8 @@
 
   // ── modes ──
   let editing = null, apps = [];
-  function modesList() {
-    const name = conf?.values.assistant.name || "HOMEBASE";
-    $("modeList").innerHTML = Object.entries(conf.commands).map(([n, c]) =>
-      `<a class="item mode" href="#modes/${encodeURIComponent(n)}" ${n === editing ? 'aria-current="true"' : ""} style="color:inherit;text-decoration:none">
-        <span class="ic">${icon("spark")}</span>
-        <div><b>${esc(cap(n))} mode</b><span class="sub">${esc(c.open.join(", ") || (c.run ? "Runs a script" : "No apps"))}</span></div>
-        <span class="edit">${icon("edit")}</span></a>`).join("") ||
-      `<div class="empty-note">No modes yet. Make one: ${esc(name)} opens its apps when you say its name.</div>`;
-  }
   function openMode(name) {
-    if (!conf) { $("modeList").innerHTML = '<div class="empty-note">HOMEBASE isn\'t running.</div>'; return; }
+    if (!conf) { $("mMsg").textContent = "HOMEBASE isn't running, so modes can't be changed."; return; }
     const names = Object.keys(conf.commands);
     editing = name === "new" ? null : names.includes(name) ? name : names[0] ?? null;
     const c = editing ? conf.commands[editing] : { say: "", open: [], phrases: [], run: false };
@@ -683,7 +681,8 @@
     $("mMsg").textContent = "";
     apps = [...c.open];
     $("appList").innerHTML = conf.options.apps.map(a => `<option value="${esc(a)}">`).join("");
-    chips(); sayHint(); modesList();
+    chips(); sayHint();
+    if (state) renderTiles(state);                      // highlight the mode being edited
   }
   function chips() {
     $("mApps").innerHTML = apps.map((a, i) =>
@@ -764,6 +763,7 @@
     welcome: ["Welcome", "Greeting when you come back"], wake: ["Wake word", "Listen for the wake phrase"], spotify: ["Spotify", "Next song, pause, what's playing"],
     disk: ["Disk space", "Warns when the disk gets full"], schedule: ["Schedules", "Repeating announcements"],
     exports: ["Exports", "“Your export is done”"], projects: ["Projects", "“New project …” folders"],
+    maps: ["Traffic & places", "Apple Maps: travel times, nearest shops"],
   };
   const PROVIDER_NAMES = { claude: ["Claude", "Anthropic"], openai: ["ChatGPT", "OpenAI"], deepseek: ["DeepSeek", "DeepSeek"] };
   let order = [], enabled = new Set(), tts = "auto";
@@ -781,6 +781,7 @@
     options($("sVoice"), voices.map(x => [x, x]), v.assistant.voice);
     options($("sRate"), [["0", "Normal"], ["150", "Slower"], ["215", "Faster"]], String(v.assistant.rate || 0));
     $("sWake").value = v.wake.phrase || "";
+    $("sHome").value = v.places.home || ""; $("sWork").value = v.places.work || "";
     const dev = v.listen.device || "", match = o.mics.find(m => dev && m.toLowerCase().includes(dev.toLowerCase())) || dev;
     options($("sMic"), [["", "The Mac's default input"], ...o.mics.map(m => [m, m]), ...(match && !o.mics.includes(match) ? [[match, match]] : [])], match);
     const modes = Object.keys(conf.commands).map(n => [`${n} mode`, `${cap(n)} mode`]);
@@ -858,6 +859,7 @@
     const form = {
       assistant: { owner: $("sOwner").value.trim(), name: $("sName").value.trim(), voice: $("sVoice").value, rate: +$("sRate").value, tts },
       wake: { phrase: $("sWake").value.trim().toLowerCase() },
+      places: { home: $("sHome").value.trim(), work: $("sWork").value.trim() },
       listen: { device: $("sMic").value },
       clap: { double: $("sDouble").value, triple: $("sTriple").value },
       features, ai,

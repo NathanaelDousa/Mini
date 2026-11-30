@@ -11,6 +11,10 @@ from homebase.apps import AppIndex
 from homebase.clap import ClapDetector
 from homebase.commands import grammar_phrases, parse, snap
 from homebase.main import Assistant, load_config
+
+# Tests must never write the real state.json (chart, recent activity, disk warning).
+_real_save_state = Assistant.save_state
+Assistant.save_state = lambda self, **changes: self.state.update(changes)
 from homebase.reminders import Reminder, ReminderStore, parse_reminder
 
 fails = 0
@@ -255,13 +259,22 @@ with tempfile.TemporaryDirectory() as d:
 a = Assistant(load_config(), dry_run=True)
 calls.clear()
 a.mac._run = lambda *cmd, wait=True: calls.append(cmd)
+a.state_path = Path(tempfile.mkdtemp()) / "state.json"
+a.state = {}
 a.free_gb = lambda: 5
 a.check_disk()
 a.check_disk()
 check("disk: warns once when low", sum("Heads up" in c[-1] for c in calls if c[0] == "say"), 1)
-a.free_gb = lambda: 100
-a.check_disk()
-check("disk: re-arms after space is freed", a.disk_warned, False)
+b = Assistant(load_config(), dry_run=True)                 # "after a restart"
+b.state = dict(a.state)
+b.mac._run = lambda *cmd, wait=True: calls.append(cmd)
+calls.clear()
+b.free_gb = lambda: 5
+b.check_disk()
+check("disk: no repeat after a restart the same day", sum("Heads up" in c[-1] for c in calls if c[0] == "say"), 0)
+b.free_gb = lambda: 100
+b.check_disk()
+check("disk: re-arms after space is freed", b.state.get("disk_warned_on"), "")
 
 # ── voices ──
 from homebase.actions import Mac
@@ -412,6 +425,64 @@ try:
 except urllib.error.HTTPError as e:
     check("keys: refuses something that isn't a key (quotes, spaces)", e.code, 400)
 srv.shutdown()
+
+# ── activity survives a restart ──
+import homebase.main as hm
+fresh_cfg, old_root = load_config(), hm.ROOT
+with tempfile.TemporaryDirectory() as d:
+    hm.ROOT = Path(d)                                         # state.json and reminders go here
+    try:
+        Assistant.save_state = _real_save_state                 # this test needs the real file (in a temp dir)
+        first = Assistant(fresh_cfg, dry_run=True)
+        first.handle("what time is it")
+        first.handle("mute")
+        check("activity chart survives a restart", sum(Assistant(fresh_cfg, dry_run=True).activity), 2)
+    finally:
+        hm.ROOT = old_root
+        Assistant.save_state = lambda self, **changes: self.state.update(changes)
+
+# ── traffic and places (Apple Maps faked: no network) ──
+from homebase import maps
+
+for text, action, target in [
+    ("how's the traffic to work", "traffic", "work"), ("how long to get home", "traffic", "home"),
+    ("how long does it take to drive to work", "traffic", "work"), ("how long is the drive home", "traffic", "home"),
+    ("where's the nearest supermarket", "near", "supermarket"), ("find a pharmacy nearby", "near", "pharmacy"),
+    ("closest gas station", "near", "gas station"), ("what time is it", "time", ""),
+]:
+    i = parse(text, PHRASES)
+    check(f"parse {text!r}", (i.action, i.target), (action, target))
+
+said.clear()
+m = Assistant(load_config(), dry_run=True)
+m.say = said.append
+m.cfg["places"] = {"home": "", "work": ""}
+m.handle("how's the traffic to work")
+m.handle("nearest supermarket")
+check("maps: asks for addresses first", said, ["I don't know where work is. Add it in Settings, under Places.",
+                                               "Add your home address in Settings first, so I know where to look."])
+m.cfg["places"] = {"home": "Damrak 1, Amsterdam", "work": "Schiphol"}
+asked = []
+maps.eta = lambda a, b: asked.append((a, b)) or {"minutes": 21, "km": 19.0}
+maps.nearby = lambda what, around: [{"name": "Albert Heijn", "km": 0.3, "address": "Prins Hendrikkade 20"},
+                                    {"name": "AH to go", "km": 0.1 + 0.4, "address": ""}]
+said.clear()
+m.handle("how's the traffic to work")
+m.handle("how long to get home")
+m.handle("where's the nearest supermarket")
+check("maps: from home to work, and from work to home", asked,
+      [("Damrak 1, Amsterdam", "Schiphol"), ("Schiphol", "Damrak 1, Amsterdam")])
+check("maps: spoken answers", said, [
+    "Getting to work takes about 21 minutes right now. It's 19 kilometres.",
+    "Getting home takes about 21 minutes right now. It's 19 kilometres.",
+    "The nearest supermarket is Albert Heijn, 300 metres away, on Prins Hendrikkade 20. There's also AH to go, 500 metres away."])
+def fail(*_):
+    raise RuntimeError("Apple Maps didn't answer")
+maps.eta = fail
+said.clear()
+m.handle("how long to work")
+check("maps: says what went wrong", said, ["I couldn't check the traffic: Apple Maps didn't answer."])
+check("settings: home and work can be set", settings.check({"places": {"home": "Damrak 1"}}), {"places": {"home": "Damrak 1"}})
 
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)

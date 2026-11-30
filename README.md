@@ -20,6 +20,7 @@ A tiny, offline, clap-and-voice home assistant for macOS. Clap twice, say a comm
 - **"how much space is left"**: free disk space. It also warns you once when the disk drops below `warn_gb`.
 - **"new project retro mac"**: makes `~/Movies/Projects/Retro Mac/` with footage/audio/graphics/music/exports folders, copies your Premiere template (if you set one) and opens it
 - **"Your export … is done"**: said automatically when a new render in a watched folder (by default every project's `exports`) stops growing
+- **"how's the traffic to work"**, "how long to get home", **"where's the nearest supermarket"**: travel times with live traffic and places nearby, through Apple Maps (free, no API key or account). Set your home and work address in the panel's Settings (they stay in your `config.local.toml`; they're sent to Apple only when you ask). The small Swift helper for this builds itself the first time.
 - **Schedules**: repeating announcements like "Time to post your Short" every Monday and Thursday at 18:00 (`[[schedule]]` in `config.toml`)
 - When you come home after being away (30+ minutes idle), the first double clap wakes the screen and greets you.
 
@@ -162,7 +163,7 @@ How it's laid out (`homebase/`):
 - `apps.py`: finds and fuzzy-matches apps · `reminders.py`: reminder/timer parsing and storage
 - `schedule.py`: repeating announcements · `exports.py`: finished-render watcher · `projects.py`: new project folders
 - `voice.py`: speech recognition (wake word, grammar, listening) · `ai.py`: optional AI providers
-- `settings.py`: what the panel may change, checked and saved · `server.py`: the local HTTP endpoint · `panel.html`: the web panel · `ui/HomebaseMenu.swift`: the menu bar app · `actions.py`: everything that touches macOS (the one file a Linux port would swap)
+- `settings.py`: what the panel may change, checked and saved · `maps.py` + `ui/Maps.swift`: Apple Maps · `server.py`: the local HTTP endpoint · `panel.html`: the web panel · `ui/HomebaseMenu.swift`: the menu bar app · `actions.py`: everything that touches macOS (the one file a Linux port would swap)
 
 ## License
 

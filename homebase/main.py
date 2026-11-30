@@ -30,7 +30,7 @@ from .apps import AppIndex
 from .clap import ClapDetector
 from .commands import Intent, normalize, parse
 from .reminders import ReminderStore, describe, parse_reminder
-from . import ai, server, settings
+from . import ai, maps, server, settings
 from .commands import FIXED_PHRASES
 from .exports import ExportWatcher, spoken_name
 from .projects import create_project
@@ -43,9 +43,9 @@ ROOT = Path(__file__).resolve().parent.parent
 FEATURE = {"open": "apps", "close": "apps", "volume": "volume", "time": "time", "sleep": "screen",
            "lock": "screen", "remind": "reminders", "reminders_list": "reminders",
            "reminders_clear": "reminders", "goodnight": "goodnight", "music": "spotify",
-           "disk": "disk", "project": "projects", "ask": "ai"}
+           "disk": "disk", "project": "projects", "ask": "ai", "traffic": "maps", "near": "maps"}
 # Commands whose text can be any words, so the audio is re-read without the command vocabulary.
-FREE_TEXT = {"remind", "project", "ask"}
+FREE_TEXT = {"remind", "project", "ask", "near"}
 
 
 def load_config() -> dict:
@@ -75,13 +75,23 @@ class Assistant:
         self.last_active = 0.0
         self.paused = False                      # microphone off (menu bar / panel)
         self.recent = collections.deque(maxlen=12)   # what was heard and said, for the UIs
-        self.activity = [0] * 96                 # commands per 15 minutes today, for the panel chart
-        self.activity_day = datetime.now().date()
+        # Small things worth keeping across restarts (saving settings restarts HOMEBASE):
+        # today's activity chart and the day the disk warning was given.
+        self.state_path = ROOT / "state.json"
+        try:
+            self.state = json.loads(self.state_path.read_text())
+        except (OSError, ValueError):
+            self.state = {}
+        kept = self.state.get("activity", {})
+        today = datetime.now().date()
+        self.activity = (kept["counts"] if kept.get("day") == today.isoformat() and len(kept.get("counts", [])) == 96
+                         else [0] * 96)          # commands per 15 minutes today, for the panel chart
+        self.activity_day = today
+        self.recent.extend(self.state.get("recent", [])[-12:])
         self.mic_name = ""
         self.q: queue.Queue | None = None
         self.detector: ClapDetector | None = None
         self.muted_by_goodnight = False
-        self.disk_warned = False
         self.voice: Voice | None = None
         # Not normalize(): that strips a leading "hey", which is part of the wake phrase.
         self.wake_phrase = " ".join(cfg.get("wake", {}).get("phrase", "hey mini").lower().split())
@@ -108,7 +118,7 @@ class Assistant:
             self.muted_by_goodnight = False
 
     def say(self, text: str) -> None:
-        self.recent.append({"t": time.time(), "said": text})
+        self.remember({"t": time.time(), "said": text})
         with self.speak_lock:
             self.mac.say(text)
 
@@ -186,11 +196,12 @@ class Assistant:
     def _handle(self, text: str) -> Intent:
         intent = parse(text, self.phrases)
         print(f"  heard: {text!r} -> {intent.action} {intent.target}")
-        self.recent.append({"t": time.time(), "heard": text, "action": intent.action, "target": intent.target})
+        self.remember({"t": time.time(), "heard": text, "action": intent.action, "target": intent.target})
         now = datetime.now()
         if now.date() != self.activity_day:          # a new day: start the chart over
             self.activity, self.activity_day = [0] * 96, now.date()
         self.activity[(now.hour * 60 + now.minute) // 15] += 1
+        self.save_state(activity={"day": now.date().isoformat(), "counts": self.activity})
         m = self.mac
         if not self.on(FEATURE.get(intent.action)):
             self.say(self.cfg["assistant"]["not_understood"])
@@ -244,6 +255,10 @@ class Assistant:
                 self.say(f"This is {now_playing}." if now_playing else "Nothing is playing.")
         elif intent.action == "disk":
             self.say(f"You have {self.free_gb()} gigabytes free.")
+        elif intent.action == "traffic":
+            self.traffic(intent.target)
+        elif intent.action == "near":
+            self.nearest(intent.target)
         elif intent.action == "project":
             self.new_project(intent.target)
         elif intent.action == "ask":
@@ -282,10 +297,11 @@ class Assistant:
                 "written there (fill in <app>, <time>, <message>) and leave \"answer\" empty. Otherwise leave "
                 "\"command\" empty and put a reply in \"answer\": at most two short sentences, written to be "
                 "spoken aloud (no lists, markdown or emoji). If you don't know, say so briefly. "
-                "Never ask a question back: there is no conversation, the user can't reply.\n\n"
+                "Never ask a question back: there is no conversation, the user can't reply. If the words are "
+                "garbled or clearly not meant for you (background talk, TV), leave both empty.\n\n"
                 f"Commands: {', '.join(fixed)}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>, "
                 "remind me in <number> minutes to <message>, remind me at <time> to <message>, "
-                "new project <name>.\n"
+                "new project <name>, how long to work, how long to get home, nearest <kind of place>.\n"
                 f"Apps: {', '.join(self.apps.apps)}.")
 
     def ask_ai(self, text: str) -> None:
@@ -293,6 +309,7 @@ class Assistant:
             return self.say(self.cfg["assistant"]["not_understood"])
         if self.recent and "heard" in self.recent[-1]:
             self.recent[-1]["action"] = "ai"        # the panel shows "Asked AI"
+            self.save_state(recent=list(self.recent))
         # Say "One moment" only if the answer takes a while.
         wait = threading.Timer(3.0, self.say, ["One moment."])
         wait.start()
@@ -381,14 +398,56 @@ class Assistant:
         return shutil.disk_usage(os.path.expanduser(self.cfg.get("disk", {}).get("path", "/"))).free // 10**9
 
     def check_disk(self) -> None:
-        """Warn once when free space drops below warn_gb; warn again only after it recovered."""
+        """Warn at most once a day when free space is below warn_gb (remembered across restarts)."""
         warn = self.cfg.get("disk", {}).get("warn_gb", 20)
         free = self.free_gb()
-        if free < warn and not self.disk_warned:
-            self.disk_warned = True
+        today = datetime.now().date().isoformat()
+        if free < warn and self.state.get("disk_warned_on") != today:
+            self.save_state(disk_warned_on=today)
             self.ring("Disk almost full", f"{free} GB free", f"Heads up: only {free} gigabytes free.", sound=False)
-        elif free >= warn + 5:
-            self.disk_warned = False
+        elif free >= warn + 5 and self.state.get("disk_warned_on"):
+            self.save_state(disk_warned_on="")      # space came back: warn again next time it drops
+
+    def remember(self, entry: dict) -> None:
+        """Recent activity for the panel, kept across restarts like the chart."""
+        self.recent.append(entry)
+        self.save_state(recent=list(self.recent))
+
+    def save_state(self, **changes) -> None:
+        self.state.update(changes)
+        tmp = self.state_path.with_suffix(".tmp")   # write then swap: a crash can't leave half a file
+        tmp.write_text(json.dumps(self.state))
+        tmp.replace(self.state_path)
+
+    # ── Apple Maps (maps.py) ──
+    def traffic(self, where: str) -> None:
+        places = self.cfg.get("places", {})
+        if not places.get(where):
+            return self.say(f"I don't know where {where} is. Add it in Settings, under Places.")
+        start = places.get("work") if where == "home" else places.get("home")
+        if not start:
+            return self.say(f"Add your {'work' if where == 'home' else 'home'} address in Settings first.")
+        try:
+            r = maps.eta(start, places[where])
+        except (RuntimeError, OSError) as e:
+            return self.say(f"I couldn't check the traffic: {e}.")
+        trip = "Getting home" if where == "home" else f"Getting to {where}"
+        self.say(f"{trip} takes about {r['minutes']} minutes right now. It's {maps.distance(r['km'])}.")
+
+    def nearest(self, what: str) -> None:
+        home = self.cfg.get("places", {}).get("home")
+        if not home:
+            return self.say("Add your home address in Settings first, so I know where to look.")
+        try:
+            found = maps.nearby(what, home)
+        except (RuntimeError, OSError) as e:
+            return self.say(f"I couldn't search the map: {e}.")
+        if not found:
+            return self.say(f"I couldn't find a {what} within 10 kilometres.")
+        first = found[0]
+        where = f", on {first['address']}" if first["address"] else ""
+        also = f" There's also {found[1]['name']}, {maps.distance(found[1]['km'])} away." if len(found) > 1 else ""
+        self.say(f"The nearest {what} is {first['name']}, {maps.distance(first['km'])} away{where}.{also}")
 
     # ── projects ──
     def new_project(self, name: str) -> None:
@@ -589,8 +648,8 @@ class Assistant:
             if text == "[unk]":      # speech, but no command we know: maybe a question for the AI
                 free = self.voice.drop_wake(self.voice.finish_sentence(audio))
                 print(f"  (free listening heard {free!r})")
-                if len(free.split()) >= 2:
-                    return free if self.on("ai") else ""
+                if len(free.split()) >= 2:      # a real command the grammar missed, or a question for the AI
+                    return free if self.on("ai") or not parse(free, self.phrases).fallback else ""
                 audio = []           # one word or noise (often a scrap of the wake phrase): keep waiting
                 continue
             # Reminder messages and project names can be any words, so re-read the audio without
