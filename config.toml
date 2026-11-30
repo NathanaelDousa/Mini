@@ -4,8 +4,14 @@
 
 [assistant]
 name = "Mini"
-# Run `say -v '?'` in Terminal to list voices. Retro picks: Zarvox, Trinoids, Ralph, Fred
-voice = "Zarvox"
+# Voice engine: "say" = built-in macOS voices (light, no download)
+#               "piper" = natural neural voice, offline (./install.sh --piper, ~100 MB download)
+#               "auto"  = Piper if installed, otherwise say
+tts = "auto"
+piper_voice = "models/piper/en_US-lessac-medium.onnx"
+# macOS voice for "say". Run `say -v '?'` to list them. Retro picks: Fred, Ralph, Trinoids, Zarvox
+voice = "Daniel"
+rate = 0                # speaking speed in words per minute (e.g. 160 = slower), 0 = normal
 greeting = "Welcome back. All systems nominal."
 not_understood = "Sorry, I did not catch that."
 
@@ -18,13 +24,19 @@ screen = true         # "go to sleep", "lock"
 reminders = true      # reminders and timers
 goodnight = true      # goodnight routine
 welcome = true        # greeting when you come back
+wake = true           # wake word: "hey mini, what time is it" (see [wake])
+spotify = true        # "next song", "pause the music", "what's playing"
+disk = true           # "how much space is left" + a warning when the disk gets full
+schedule = true       # repeating announcements from [[schedule]] below
+exports = true        # "your export is done" for new renders in [exports] folders
+projects = true       # "new project retro mac"
 http = true           # local endpoint for Stream Deck, scripts and `./run.sh --do "work mode"`
 
 [clap]
-# What each clap pattern does: "listen" waits for a voice command, any other text runs
-# that command directly (e.g. "work mode"), "" turns the pattern off.
-# If no pattern is "listen", the speech model is never loaded (saves ~150 MB RAM).
-double = "listen"
+# What each clap pattern does: "wake" turns the screen on (+ greeting after you were away),
+# "listen" waits for a voice command, any other text runs that command (e.g. "work mode"),
+# "" turns the pattern off. With wake = false and no "listen", the speech model never loads.
+double = "wake"
 triple = "goodnight"
 # Peak loudness (0.0 - 1.0) a sound needs to count as a clap.
 # Run `./run.sh --calibrate` and clap a few times to find a good value.
@@ -34,6 +46,8 @@ min_gap = 0.12
 max_gap = 0.80
 # A clap is short. Loud sounds lasting longer than this (music, talking) are ignored.
 max_clap_length = 0.15
+# How "sharp" a sound must be: claps ~0.5-1, voices ~0.05. Check with ./run.sh --calibrate
+min_sharpness = 0.3
 # Seconds to ignore claps after a double clap was detected
 cooldown = 2.0
 
@@ -44,7 +58,30 @@ host = "127.0.0.1"
 port = 8765
 token = ""
 
+[disk]
+warn_gb = 20            # say something when free space drops below this
+path = "/"
+
+[exports]
+# Folders to watch for finished renders. Wildcards work: this one covers every project
+# made with "new project ...". Add Premiere / Media Encoder output folders you use.
+folders = ["~/Movies/Projects/*/exports"]
+settle_seconds = 10     # a file counts as done when it stopped growing this long
+
+[projects]
+root = "~/Movies/Projects"
+folders = ["footage", "audio", "graphics", "music", "exports"]
+template = ""           # e.g. "~/Movies/Templates/Short.prproj": copied and opened for new projects
+
+[wake]
+# Say this before a command: "hey mini, open photoshop". Or say it alone, wait for the beep,
+# then the command. Two or three syllables that don't come up in normal talk work best.
+phrase = "hey mini"
+
 [listen]
+# Which mic to use: part of its name, e.g. "MacBook" or "USB". Empty = the Mac's default
+# input (careful: AirPods become the default when they connect). Names: ./run.sh --mics
+device = "MacBook"
 # How long to wait for a voice command after the double clap
 max_seconds = 6
 model_path = "models/vosk-model-small-en-us-0.15"
@@ -99,6 +136,11 @@ also_apple_reminders = false
 "encoder" = "Adobe Media Encoder"
 "music" = "Spotify"
 "files" = "Finder"
+"whats app" = "WhatsApp"
+"tail scale" = "Tailscale"
+"nord" = "NordVPN"
+"text edit" = "TextEdit"
+"malware bytes" = "Malwarebytes"
 
 # ── Your own commands ──
 # [commands.<name>] runs when you say "<name>", "<name> mode", or any of its `phrases`.
@@ -127,3 +169,12 @@ open = ["Spotify"]
 phrases = ["open my exports", "show exports"]
 say = "Here are your exports."
 run = "open ~/Movies"
+
+
+# ── Schedule: repeating announcements ──
+# Copy this block for each one. `days` can be left out for every day; `do` also runs a command.
+# [[schedule]]
+# days = ["mon", "thu"]
+# at = "18:00"
+# say = "Time to post your Short."
+# do = "edit mode"

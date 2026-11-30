@@ -91,8 +91,13 @@ class AppIndex:
             return self._match_app(self.aliases[key], cutoff=60) or self.aliases[key]
         return self._norm_apps[key]
 
-    def vocabulary(self) -> set[str]:
-        words: set[str] = set()
-        for name in list(self._norm_apps) + list(self.aliases):
-            words.update(w for w in name.split() if w.isalpha())
-        return words
+    def spoken_names(self) -> list[str]:
+        """App names and aliases as someone would say them: 'adobe photoshop 2027' -> also
+        'adobe photoshop' and 'photoshop' (version numbers and the brand are rarely spoken)."""
+        out: set[str] = set(self.aliases)
+        for name in self._norm_apps:
+            words = [w for w in name.split() if w.isalpha()]
+            out.add(" ".join(words))
+            if len(words) > 1 and words[0] in ("adobe", "microsoft", "apple", "google"):
+                out.add(" ".join(words[1:]))
+        return sorted(n for n in out if n)

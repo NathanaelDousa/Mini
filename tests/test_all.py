@@ -9,9 +9,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from homebase.apps import AppIndex
 from homebase.clap import ClapDetector
-from homebase.commands import COMMAND_VOCAB, parse
+from homebase.commands import grammar_phrases, parse, snap
 from homebase.main import Assistant, load_config
-from homebase.reminders import REMINDER_VOCAB, Reminder, ReminderStore, parse_reminder
+from homebase.reminders import Reminder, ReminderStore, parse_reminder
 
 fails = 0
 
@@ -38,11 +38,12 @@ for text, action, target in [
     i = parse(text, PHRASES)
     check(f"parse {text!r}", (i.action, i.target), (action, target))
 
-# Every word of a fixed command must be in the speech grammar, or Vosk can never hear it.
-vocab = COMMAND_VOCAB | REMINDER_VOCAB
-for phrase in ["turn it up", "turn it down", "screen off", "shut everything down", "hi",
-               "okay mini open the app for me now", "show my reminders", "remove my timers"]:
-    check(f"vocab covers {phrase!r}", [w for w in phrase.split() if w not in vocab], [])
+# Every phrase the speech grammar allows must parse to a real command (not the "open" fallback).
+PH = grammar_phrases([], list(PHRASES))
+check("every fixed grammar phrase parses",
+      [p for p in PH if "[unk]" not in p and parse(p, PHRASES).action in ("open", "unknown")], [])
+check("snap: blended words -> closest phrase", snap("whats play", PH), "what's playing")
+check("snap: leaves reminders alone", snap("remind me in ten minutes", PH), "remind me in ten minutes")
 
 # ── reminders ──
 now = datetime(2026, 11, 30, 14, 0)
@@ -54,6 +55,7 @@ for text, mins, msg in [
     ("timer for half an hour", 30, "Time's up"),
     ("remind me at five thirty pm to edit the short", 210, "edit the short"),
     ("remind me at 9:15 to stretch", 7 * 60 + 15, "stretch"),   # next 9:15 is 21:15
+    ("remind me and ten minutes to check the export", 10, "check the export"),   # misheard "in"
 ]:
     r = parse_reminder(text, now)
     check(f"reminder {text!r}", (round((r.due - now.timestamp()) / 60), r.message), (mins, msg))
@@ -71,11 +73,18 @@ with tempfile.TemporaryDirectory() as d:
 RATE, BLOCK = 16000, 512
 
 
-def run_claps(times, length=0.01, seconds=3.0):
-    audio = (np.random.default_rng(0).normal(0, 300, int(RATE * seconds))).astype(np.int16)
+def run_claps(times, length=0.01, seconds=3.0, level=25000, bed=None, tone=False):
+    """Claps are bursts of noise (sharp); tone=True makes voice-like low bursts instead."""
+    rng = np.random.default_rng(0)
+    audio = rng.normal(0, 300, int(RATE * seconds))
+    if bed:                                   # (start, end, level): steady talking-like hum
+        n = int(bed[1] * RATE) - int(bed[0] * RATE)
+        audio[int(bed[0] * RATE):int(bed[1] * RATE)] += bed[2] * np.sin(np.arange(n) * 2 * np.pi * 180 / RATE)
     for t in times:
-        a = int(t * RATE)
-        audio[a:a + int(length * RATE)] = 25000
+        a, n = int(t * RATE), int(length * RATE)
+        burst = np.sin(np.arange(n) * 2 * np.pi * 220 / RATE) if tone else np.clip(rng.normal(0, 0.4, n), -1, 1)
+        audio[a:a + n] = level * burst
+    audio = np.clip(audio, -32768, 32767).astype(np.int16)
     det = ClapDetector(RATE, BLOCK)
     return [e for i in range(0, len(audio) - BLOCK, BLOCK) if (e := det.feed(audio[i:i + BLOCK]))]
 
@@ -85,6 +94,11 @@ check("clap: triple", run_claps([0.5, 0.9, 1.3]), ["triple"])
 check("clap: single ignored", run_claps([0.5]), [])
 check("clap: too far apart", run_claps([0.5, 1.8]), [])
 check("clap: long noise ignored", run_claps([0.5, 0.9], length=0.5), [])
+check("clap: typing burst (6 taps) ignored", run_claps([0.3, 0.5, 0.7, 0.9, 1.1, 1.3]), [])
+check("clap: loud syllables while talking ignored",
+      run_claps([0.6, 1.0], length=0.08, level=16000, bed=(0.3, 1.5, 6000), tone=True), [])
+check("clap: loud word starts after silence ignored (too dull)",
+      run_claps([0.5, 0.9], length=0.06, level=20000, tone=True), [])
 
 # ── apps ──
 APPS = ["Adobe Photoshop 2026", "Adobe Photoshop 2027", "Adobe Premiere Pro 2026", "Adobe Media Encoder 2026",
@@ -162,6 +176,77 @@ try:
     check("http: open to network without token is refused", "started", "refused")
 except SystemExit:
     check("http: open to network without token is refused", "refused", "refused")
+
+# ── phase 1 + 2: music, disk, schedule, exports, projects ──
+from datetime import timedelta
+import os
+import time as _time
+
+from homebase.exports import ExportWatcher, spoken_name
+from homebase.projects import create_project
+from homebase.schedule import due_entries
+
+for text, action, target in [
+    ("next song", "music", "next"), ("skip", "music", "next"), ("previous track", "music", "previous"),
+    ("pause the music", "music", "pause"), ("stop the music", "music", "pause"), ("play music", "music", "play"),
+    ("what's playing", "music", "now"), ("whats playing", "music", "now"), ("un mute", "volume", "unmute"), ("what song is this", "music", "now"),
+    ("stop spotify", "music", "pause"), ("quit spotify", "close", "spotify"),
+    ("how much space is left", "disk", ""), ("disk space", "disk", ""),
+    ("new project retro mac", "project", "retro mac"), ("create a new project called vhs intro", "project", "vhs intro"),
+    ("new project", "project", ""),
+]:
+    i = parse(text, PHRASES)
+    check(f"parse {text!r}", (i.action, i.target), (action, target))
+mon_18 = datetime(2026, 11, 30, 18, 0)         # a Monday
+entries = [{"days": ["mon", "thu"], "at": "18:00", "say": "post"}, {"at": "9:30", "say": "stretch"}]
+fired = set()
+check("schedule: fires on its day and time", [e["say"] for e in due_entries(entries, mon_18, fired)], ["post"])
+check("schedule: only once per day", due_entries(entries, mon_18, fired), [])
+check("schedule: not on other days", due_entries(entries, mon_18 + timedelta(days=1), set()), [])
+check("schedule: every day if no days", [e["say"] for e in due_entries(entries, datetime(2026, 12, 2, 9, 30), set())],
+      ["stretch"])
+
+with tempfile.TemporaryDirectory() as d:
+    ex = Path(d) / "My Short" / "exports"
+    ex.mkdir(parents=True)
+    (ex / "old.mp4").write_bytes(b"x")
+    w = ExportWatcher([f"{d}/*/exports"], settle=10, interval=0)
+    f = ex / "retro_mac-v3.mp4"
+    f.write_bytes(b"x" * 10)
+    check("exports: new file not done yet", w.poll(100), [])
+    f.write_bytes(b"x" * 20)                    # still rendering
+    check("exports: still growing", w.poll(105), [])
+    check("exports: stable but not long enough", w.poll(110), [])
+    check("exports: done after settling (old file ignored)", w.poll(116), [f])
+    check("exports: announced once", w.poll(130), [])
+    check("exports: spoken name", spoken_name(f), "retro mac v3")
+
+    tpl = Path(d) / "Short.prproj"
+    tpl.write_text("template")
+    path, created = create_project(f"{d}/Projects", "retro mac", ["footage", "exports"], str(tpl))
+    check("project: creates folders + template copy", (created, path.name, sorted(os.listdir(path.parent))),
+          (True, "Retro Mac.prproj", ["Retro Mac.prproj", "exports", "footage"]))
+    check("project: existing one is not overwritten", create_project(f"{d}/Projects", "Retro Mac", [], "")[1], False)
+    check("project: unsafe characters removed", create_project(f"{d}/Projects", "../x/y", [], "")[0].name, "X Y")
+
+a = Assistant(load_config(), dry_run=True)
+calls.clear()
+a.mac._run = lambda *cmd, wait=True: calls.append(cmd)
+a.free_gb = lambda: 5
+a.check_disk()
+a.check_disk()
+check("disk: warns once when low", sum("Heads up" in c[-1] for c in calls if c[0] == "say"), 1)
+a.free_gb = lambda: 100
+a.check_disk()
+check("disk: re-arms after space is freed", a.disk_warned, False)
+
+# ── voices ──
+from homebase.actions import Mac
+m = Mac("Daniel", dry_run=False, rate=160, piper_model="/nonexistent/voice.onnx")
+said = []
+m._run = lambda *cmd, wait=True: said.append(cmd)
+m.say("hi")
+check("broken Piper falls back to say (with rate)", said, [("say", "-v", "Daniel", "-r", "160", "hi")])
 
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)

@@ -1,4 +1,4 @@
-"""HOMEBASE — clap twice and say a command. Clap three times for goodnight.
+"""HOMEBASE — "hey mini, <command>". Clap twice to wake the Mac, three times for goodnight.
 
   ./run.sh               normal mode
   ./run.sh --calibrate   shows live loudness so you can tune the clap threshold
@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import queue
+import shutil
 import sys
 import threading
 import time
@@ -23,9 +24,12 @@ from pathlib import Path
 from .actions import IS_MAC, Mac
 from .apps import AppIndex
 from .clap import ClapDetector
-from .commands import COMMAND_VOCAB, Intent, normalize, parse
-from .reminders import REMINDER_VOCAB, ReminderStore, describe, parse_reminder
+from .commands import Intent, grammar_phrases, normalize, parse, snap
+from .reminders import ReminderStore, describe, parse_reminder
 from . import server
+from .exports import ExportWatcher, spoken_name
+from .projects import create_project
+from .schedule import due_entries
 
 ROOT = Path(__file__).resolve().parent.parent
 RATE = 16000
@@ -34,7 +38,10 @@ BLOCK = 512          # 32 ms per block
 # Which [features] switch each built-in intent belongs to. Anything not listed is always on.
 FEATURE = {"open": "apps", "close": "apps", "volume": "volume", "time": "time", "sleep": "screen",
            "lock": "screen", "remind": "reminders", "reminders_list": "reminders",
-           "reminders_clear": "reminders", "goodnight": "goodnight"}
+           "reminders_clear": "reminders", "goodnight": "goodnight", "music": "spotify",
+           "disk": "disk", "project": "projects"}
+# Commands whose text can be any words, so the audio is re-read without the command vocabulary.
+FREE_TEXT = {"remind", "project"}
 
 
 def load_config() -> dict:
@@ -46,7 +53,7 @@ class Assistant:
     def __init__(self, cfg: dict, dry_run: bool = False):
         self.cfg = cfg
         a = cfg["assistant"]
-        self.mac = Mac(a["voice"], dry_run or not IS_MAC)
+        self.mac = Mac(a["voice"], dry_run or not IS_MAC, a.get("rate", 0), self.piper_model())
         self.apps = AppIndex.from_system(cfg.get("aliases", {}))
         self.commands = cfg.get("commands", {})
         # "work", "work mode" and any extra phrases all trigger [commands.work]
@@ -59,6 +66,26 @@ class Assistant:
         self.q: queue.Queue | None = None
         self.detector: ClapDetector | None = None
         self.muted_by_goodnight = False
+        self.disk_warned = False
+        self.grammar: list[str] = []
+        # Not normalize(): that strips a leading "hey", which is part of the wake phrase.
+        self.wake_phrase = " ".join(cfg.get("wake", {}).get("phrase", "hey mini").lower().split())
+
+    def piper_model(self) -> Path | None:
+        """tts = "piper" or "auto" (Piper if it was installed with ./install.sh --piper, else `say`)."""
+        a = self.cfg["assistant"]
+        model = ROOT / a.get("piper_voice", "models/piper/en_US-lessac-medium.onnx")
+        tts = a.get("tts", "auto")
+        if tts == "piper" and not model.exists():
+            print(f"Piper voice not found at {model}. Run ./install.sh --piper. Using the macOS voice.")
+        if tts in ("piper", "auto") and model.exists():
+            try:
+                import piper  # noqa: F401  (only checks that it's installed; the voice loads later)
+                return model
+            except ImportError:
+                if tts == "piper":
+                    print("Piper isn't installed. Run ./install.sh --piper. Using the macOS voice.")
+        return None
 
     def on(self, feature: str | None) -> bool:
         return feature is None or self.cfg.get("features", {}).get(feature, True)
@@ -126,6 +153,14 @@ class Assistant:
             m.display_sleep()
         elif intent.action == "lock":
             m.lock()
+        elif intent.action == "music":
+            now_playing = m.spotify(intent.target)
+            if intent.target == "now":
+                self.say(f"This is {now_playing}." if now_playing else "Nothing is playing.")
+        elif intent.action == "disk":
+            self.say(f"You have {self.free_gb()} gigabytes free.")
+        elif intent.action == "project":
+            self.new_project(intent.target)
         elif intent.action == "hello":
             self.say("At your service.")
         elif intent.action == "cancel":
@@ -135,9 +170,9 @@ class Assistant:
         return intent
 
     def start_background(self) -> None:
-        """Reminder checks and the HTTP endpoint, if their features are on."""
-        if self.on("reminders"):
-            threading.Thread(target=self.reminder_loop, daemon=True).start()
+        """Time-based checks and the HTTP endpoint, if their features are on."""
+        if any(self.on(f) for f in ("reminders", "schedule", "exports", "disk")):
+            threading.Thread(target=self.background_loop, daemon=True).start()
         if self.on("http"):
             h = self.cfg.get("http", {})
             host, port = h.get("host", "127.0.0.1"), h.get("port", 8765)
@@ -163,19 +198,75 @@ class Assistant:
         if self.cfg.get("reminders", {}).get("also_apple_reminders", False):
             self.mac.add_apple_reminder(r.message, r.due - time.time())
 
-    def reminder_loop(self) -> None:
+    def ring(self, title: str, message: str, spoken: str, sound: bool = True) -> None:
+        """Get your attention: wake the screen, notification, sound, then speak."""
         cfg = self.cfg.get("reminders", {})
+        print(f"⏰ {title}: {message}")
+        self.mac.wake_display()
+        self.unmute_after_goodnight()
+        if cfg.get("notification", True):
+            self.mac.notify(title, message)
+        for _ in range(int(cfg.get("repeat_sound", 2)) if sound else 0):
+            self.mac.play(ROOT / cfg.get("sound", "sounds/reminder.wav"), wait=True)
+        self.say(spoken)
+
+    def background_loop(self) -> None:
+        """One light thread for everything time-based: reminders, schedule, exports, disk space."""
+        exports = None
+        if self.on("exports"):
+            e = self.cfg.get("exports", {})
+            exports = ExportWatcher(e.get("folders", []), e.get("settle_seconds", 10))
+        fired: set = set()
+        next_disk_check = 0.0
         while True:
-            for r in self.reminders.pop_due():
-                print(f"⏰ reminder: {r.message}")
-                self.mac.wake_display()
-                self.unmute_after_goodnight()
-                if cfg.get("notification", True):
-                    self.mac.notify("Reminder", r.message)
-                for _ in range(int(cfg.get("repeat_sound", 2))):
-                    self.mac.play(ROOT / cfg.get("sound", "sounds/reminder.wav"), wait=True)
-                self.say(f"Reminder: {r.message}")
+            now = time.time()
+            if self.on("reminders"):
+                for r in self.reminders.pop_due():
+                    self.ring("Reminder", r.message, f"Reminder: {r.message}")
+            if self.on("schedule"):
+                for e in due_entries(self.cfg.get("schedule", []), datetime.now(), fired):
+                    if e.get("say"):
+                        self.ring("HOMEBASE", e["say"], e["say"])
+                    if e.get("do"):
+                        self.handle(e["do"])
+            if exports:
+                for f in exports.poll(now):
+                    self.ring("Export done", f.name, f"Your export {spoken_name(f)} is done.", sound=False)
+            if self.on("disk") and now >= next_disk_check:
+                next_disk_check = now + 600
+                self.check_disk()
             time.sleep(1)
+
+    # ── disk space ──
+    def free_gb(self) -> int:
+        return shutil.disk_usage(os.path.expanduser(self.cfg.get("disk", {}).get("path", "/"))).free // 10**9
+
+    def check_disk(self) -> None:
+        """Warn once when free space drops below warn_gb; warn again only after it recovered."""
+        warn = self.cfg.get("disk", {}).get("warn_gb", 20)
+        free = self.free_gb()
+        if free < warn and not self.disk_warned:
+            self.disk_warned = True
+            self.ring("Disk almost full", f"{free} GB free", f"Heads up: only {free} gigabytes free.", sound=False)
+        elif free >= warn + 5:
+            self.disk_warned = False
+
+    # ── projects ──
+    def new_project(self, name: str) -> None:
+        p = self.cfg.get("projects", {})
+        if not name:
+            self.say("Say the name too, like: new project retro mac.")
+            return
+        try:
+            path, created = create_project(p.get("root", "~/Movies/Projects"), name,
+                                           p.get("folders", ["footage", "audio", "graphics", "exports"]),
+                                           p.get("template", ""))
+        except (ValueError, OSError) as e:
+            print(f"  project failed: {e}")
+            self.say("I couldn't create that project.")
+            return
+        self.say(f"Project {path.stem} is ready." if created else f"Project {path.stem} already exists. Opening it.")
+        self.mac.open_path(path)
 
     # ── goodnight ──
     def goodnight(self, confirm: bool = True) -> None:
@@ -226,6 +317,10 @@ class Assistant:
                 if app:
                     self.mac.open_app(app)
 
+    def mic(self) -> str | None:
+        """[listen] device: part of the mic's name. None = the Mac's default input."""
+        return self.cfg["listen"].get("device") or None
+
     # ── speech recognition ──
     def make_recognizers(self):
         from vosk import KaldiRecognizer, Model, SetLogLevel
@@ -235,16 +330,32 @@ class Assistant:
             sys.exit(f"Speech model not found at {model_path}. Run ./install.sh first.")
         model = Model(str(model_path))
         free = lambda: KaldiRecognizer(model, RATE)
+        wake = json.dumps([self.wake_phrase, "[unk]"])
+        new_wake = lambda: KaldiRecognizer(model, RATE, wake)
         if self.cfg["listen"].get("use_grammar", True):
-            words = sorted(COMMAND_VOCAB | self.apps.vocabulary() | set(" ".join(self.phrases).split())
-                           | (REMINDER_VOCAB if self.on("reminders") else set()))
-            grammar = json.dumps([" ".join(words), "[unk]"])
-            return (lambda: KaldiRecognizer(model, RATE, grammar)), free
-        return free, free
+            known = lambda phrase: all(w == "[unk]" or model.vosk_model_find_word(w) >= 0
+                                       for w in phrase.split())
+            names = self.apps.spoken_names()
+            unknown = sorted({w for n in names for w in n.split() if not known(w)})
+            if unknown:   # brand names the model can't hear: give them a sound-alike in [aliases]
+                print(f"Speech model doesn't know: {', '.join(unknown)} (add sound-alike [aliases] if needed)")
+            phrases = grammar_phrases(names, list(self.phrases), self.on("reminders"), self.on("projects"))
+            phrases = [p for p in dict.fromkeys(phrases) if known(p)]
+            self.grammar = [p for p in phrases if "[unk]" not in p]   # for snap()
+            # The same sentences after the wake phrase, so "hey mini what time is it" is read in one go.
+            woken = [f"{self.wake_phrase} {p}" for p in phrases] if self.on("wake") else []
+            grammar = json.dumps(phrases + woken + ["[unk]"])
+            return (lambda: KaldiRecognizer(model, RATE, grammar)), free, new_wake
+        return free, free, new_wake
 
-    def listen_for_command(self, new_rec) -> tuple[str, list[bytes]]:
+    def listen_for_command(self, new_rec, heard: list[bytes] | None = None) -> tuple[str, list[bytes]]:
+        """Reads `heard` (audio we already have), then the mic, until a sentence with a command in
+        it ends, or max_seconds pass. A sentence that is only the wake phrase keeps it listening."""
         rec = new_rec()
-        audio: list[bytes] = []
+        audio = list(heard or [])
+        for chunk in audio:
+            if rec.AcceptWaveform(chunk) and (text := self.strip_wake(json.loads(rec.Result())["text"])):
+                return snap(text, self.grammar), audio
         deadline = time.time() + self.cfg["listen"]["max_seconds"]
         while time.time() < deadline:
             try:
@@ -252,12 +363,9 @@ class Assistant:
             except queue.Empty:
                 continue
             audio.append(data)
-            if rec.AcceptWaveform(data):
-                text = json.loads(rec.Result()).get("text", "").replace("[unk]", "").strip()
-                if text:
-                    return text, audio
-        text = json.loads(rec.FinalResult()).get("text", "").replace("[unk]", "").strip()
-        return text, audio
+            if rec.AcceptWaveform(data) and (text := self.strip_wake(json.loads(rec.Result())["text"])):
+                return snap(text, self.grammar), audio
+        return snap(self.strip_wake(json.loads(rec.FinalResult())["text"]), self.grammar), audio
 
     @staticmethod
     def transcribe(audio: list[bytes], new_rec) -> str:
@@ -270,12 +378,15 @@ class Assistant:
     def run(self) -> None:
         import sounddevice as sd
         c = self.cfg["clap"]
-        # What each clap pattern does: "listen" for a voice command, any command text, or "" for nothing.
-        actions = {"double": c.get("double", "listen"), "triple": c.get("triple", "goodnight")}
-        self.detector = det = ClapDetector(RATE, BLOCK, c["threshold"], c["min_gap"], c["max_gap"],
-                                           c["max_clap_length"], c["cooldown"])
-        if "listen" in actions.values():        # the speech model only loads if a clap listens
-            command_rec, free_rec = self.make_recognizers()
+        # What each clap pattern does: "wake" (screen on + greeting), "listen" (wait for a voice
+        # command), any command text, or "" for nothing.
+        actions = {"double": c.get("double", "wake"), "triple": c.get("triple", "goodnight")}
+        self.detector = det = self.clap_detector()
+        use_wake = self.on("wake")
+        if use_wake or "listen" in actions.values():   # the speech model only loads if needed
+            command_rec, free_rec, new_wake_rec = self.make_recognizers()
+        wake_rec = new_wake_rec() if use_wake else None
+        utterance: list[bytes] = []                   # audio since the wake recognizer's last result
         self.q = q = queue.Queue()
         self.mac.keep_awake(os.getpid())
         self.start_background()
@@ -284,54 +395,129 @@ class Assistant:
             q.put(indata.copy())
 
         name = self.cfg["assistant"]["name"]
-        print(f"{name} is ready.  👏👏 = {actions['double'] or 'off'}   "
+        wake = f'"{self.wake_phrase}, ..." = command   ' if use_wake else ""
+        print(f"{name} is ready.  {wake}👏👏 = {actions['double'] or 'off'}   "
               f"👏👏👏 = {actions['triple'] or 'off'}   (Ctrl+C to stop)")
-        with sd.InputStream(samplerate=RATE, blocksize=BLOCK, channels=1, dtype="int16", callback=callback):
+        with sd.InputStream(samplerate=RATE, blocksize=BLOCK, channels=1, dtype="int16", callback=callback,
+                            device=self.mic()):
             while True:
-                event = det.feed(q.get()[:, 0])
+                block = q.get()
+                event = det.feed(block[:, 0])
                 action = actions.get(event)
-                if not action:
-                    continue
-                print(f"👏 {event} clap -> {action}")
-                if parse(action, self.phrases).action == "goodnight" and self.on("goodnight"):
-                    self.goodnight(confirm=True)   # a clap can be an accident, so give a countdown
-                else:
+                if wake_rec and not action:
+                    # Stage 1: a tiny recognizer that only knows the wake phrase (cheap to run all day).
+                    utterance.append(bytes(block))
+                    if not wake_rec.AcceptWaveform(utterance[-1]):
+                        del utterance[:-300]              # keep at most ~10 s
+                        continue
+                    heard = json.loads(wake_rec.Result()).get("text", "")
+                    audio, utterance = utterance, []
+                    if f" {self.wake_phrase} " not in f" {heard} ":   # "[unk] hey mini [unk]" is fine
+                        continue
+                    print(f"🗣  {self.wake_phrase}!")
                     self.mac.wake_display()
                     self.unmute_after_goodnight()
-                    self.welcome_if_idle()
-                    if action == "listen":
-                        self.mac.beep()
-                        with q.mutex:           # drop audio recorded while we were talking
-                            q.queue.clear()
-                        text, audio = self.listen_for_command(command_rec)
-                        # Reminder messages can be any words, so re-read the audio without
-                        # the command-only vocabulary to catch "...to call mom".
-                        if text and self.on("reminders") and parse(text, self.phrases).action == "remind":
-                            text = self.transcribe(audio, free_rec) or text
-                        if text:
-                            self.handle(text)
+                    self.safely(self.voice_command, audio, command_rec, free_rec)
+                elif not action:
+                    continue
+                else:
+                    print(f"👏 {event} clap -> {action}")
+                    if parse(action, self.phrases).action == "goodnight" and self.on("goodnight"):
+                        self.goodnight(confirm=True)   # a clap can be an accident, so give a countdown
                     else:
-                        self.handle(action)
+                        self.mac.wake_display()
+                        self.unmute_after_goodnight()
+                        self.welcome_if_idle()
+                        if action == "listen":
+                            self.safely(self.voice_command, [], command_rec, free_rec)
+                        elif action != "wake":
+                            self.safely(self.handle, action)
                 self.last_active = time.time()
-                with q.mutex:
+                with q.mutex:                          # drop audio recorded while we were talking
                     q.queue.clear()
+                if wake_rec:
+                    wake_rec.Reset()
+                    utterance = []
                 det.reset()
                 det.quiet_until = det.t + c["cooldown"]  # don't hear our own voice's echo as claps
 
+    def clap_detector(self) -> ClapDetector:
+        c = self.cfg["clap"]
+        return ClapDetector(RATE, BLOCK, c["threshold"], c["min_gap"], c["max_gap"], c["max_clap_length"],
+                            c["cooldown"], c.get("min_sharpness", 0.3))
+
+    def safely(self, fn, *args) -> None:
+        """One command going wrong shouldn't stop HOMEBASE listening."""
+        try:
+            fn(*args)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            self.say("Sorry, something went wrong.")
+
+    def voice_command(self, audio: list[bytes], command_rec, free_rec) -> None:
+        """Stage 2. `audio` is what the wake recognizer heard so far (empty after a clap); the
+        command may be in it ("hey mini, what time is it"), partly in it, or still to come."""
+        self.mac.beep()
+        if not audio:                # after a clap: drop the greeting we just spoke. After the wake
+            with self.q.mutex:       # word keep everything: you may already be saying the command.
+                self.q.queue.clear()
+        text, audio = self.listen_for_command(command_rec, audio)
+        # Reminder messages and project names can be any words, so re-read the audio without
+        # the command-only vocabulary to catch "...to call mom".
+        action = parse(text, self.phrases).action if text else ""
+        if action in FREE_TEXT and self.on(FEATURE[action]):
+            free = self.finish_sentence(audio, free_rec)
+            start = free.find(text.split()[0])           # skip "hey mini" and anything before the command
+            text = free[start:] if start >= 0 else text
+        if text:
+            self.handle(text)
+
+    def finish_sentence(self, audio: list[bytes], free_rec) -> str:
+        """Transcribe `audio` without a grammar and keep reading the mic while you're still
+        talking: the command grammar can stop at a short pause halfway a reminder message."""
+        rec = free_rec()
+        parts = []
+        for chunk in audio:
+            if rec.AcceptWaveform(chunk):
+                parts.append(json.loads(rec.Result())["text"])
+        deadline = time.time() + self.cfg["listen"]["max_seconds"]
+        while json.loads(rec.PartialResult()).get("partial") and time.time() < deadline:   # mid-sentence
+            try:
+                data = bytes(self.q.get(timeout=0.5))
+            except queue.Empty:
+                continue
+            if rec.AcceptWaveform(data):
+                parts.append(json.loads(rec.Result())["text"])
+        parts.append(json.loads(rec.FinalResult())["text"])
+        return " ".join(" ".join(parts).split())
+
+    def strip_wake(self, text: str) -> str:
+        """'[unk] hey mini what time is it' -> 'what time is it'"""
+        text = " ".join(text.replace("[unk]", " ").split())
+        i = f" {text} ".find(f" {self.wake_phrase} ")
+        return text[i + len(self.wake_phrase):].strip() if i >= 0 else text
+
     def calibrate(self) -> None:
-        import numpy as np
+        """Prints every loud sound and why it does or doesn't count as a clap, to tune [clap]."""
         import sounddevice as sd
-        thr = self.cfg["clap"]["threshold"]
-        print(f"Clap a few times. Current threshold = {thr}  (Ctrl+C to stop)\n")
-        top = 0.0
-        with sd.InputStream(samplerate=RATE, blocksize=BLOCK, channels=1, dtype="int16") as s:
+        c = self.cfg["clap"]
+        det = self.clap_detector()
+        print(f"Clap, talk and type a bit. threshold = {c['threshold']}, "
+              f"min_sharpness = {c.get('min_sharpness', 0.3)}  (Ctrl+C to stop)")
+        print(f"Mic: {sd.query_devices(self.mic(), 'input')['name']}\n")
+        with sd.InputStream(samplerate=RATE, blocksize=BLOCK, channels=1, dtype="int16", device=self.mic()) as s:
             while True:
                 block, _ = s.read(BLOCK)
-                p = float(np.abs(block.astype(np.int32)).max()) / 32768
-                top = max(top, p)
-                bar = "█" * int(p * 50)
-                mark = " ← clap level" if p >= thr else ""
-                print(f"\r{p:0.2f} {bar:<50} max {top:0.2f}{mark}   ", end="", flush=True)
+                event = det.feed(block[:, 0])
+                if det.last_sound:
+                    peak, ms, sharp, ok = det.last_sound
+                    why = ("" if ok else " ← too long" if ms > c["max_clap_length"] * 1000
+                           else " ← too dull (voice?)" if sharp < det.min_sharpness else " ← not after quiet")
+                    print(f"{'👏 clap ' if ok else '   sound'}  loud {peak:.2f}  {ms:3d} ms  sharpness {sharp:.2f}{why}")
+                    det.last_sound = None
+                if event:
+                    print(f"   => {event.upper()} CLAP")
 
     def type_mode(self) -> None:
         self.start_background()
@@ -348,6 +534,7 @@ def cli() -> None:
     ap.add_argument("--calibrate", action="store_true")
     ap.add_argument("--type", action="store_true")
     ap.add_argument("--apps", action="store_true")
+    ap.add_argument("--mics", action="store_true", help="list microphones")
     ap.add_argument("--dry-run", action="store_true", help="print actions instead of doing them")
     ap.add_argument("--do", metavar="TEXT", help='run one command and exit, e.g. --do "work mode"')
     args = ap.parse_args()
@@ -367,6 +554,9 @@ def cli() -> None:
     try:
         if args.apps:
             print("\n".join(a.apps.apps) or "(no apps found)")
+        elif args.mics:
+            import sounddevice as sd
+            print("\n".join(d["name"] for d in sd.query_devices() if d["max_input_channels"] > 0))
         elif args.calibrate:
             a.calibrate()
         elif args.type:

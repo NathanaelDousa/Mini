@@ -1,0 +1,26 @@
+"""Repeating announcements from config, e.g. "post your Short" every Monday and Thursday at 18:00.
+
+  [[schedule]]
+  days = ["mon", "thu"]      # leave out for every day
+  at = "18:00"
+  say = "Time to post your Short."
+  do = "edit mode"           # optional: also run a command
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def due_entries(entries: list[dict], now: datetime, fired: set) -> list[dict]:
+    """Entries whose time is this minute. `fired` remembers (entry, date) so each fires once a day."""
+    out = []
+    for i, e in enumerate(entries):
+        days = [d[:3].lower() for d in e.get("days", [])] or DAYS
+        hour, minute = (int(x) for x in e["at"].split(":"))
+        key = (i, now.date())
+        if DAYS[now.weekday()] in days and (now.hour, now.minute) == (hour, minute) and key not in fired:
+            fired.add(key)
+            out.append(e)
+    return out

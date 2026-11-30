@@ -73,7 +73,7 @@ def parse_duration(text: str) -> tuple[float | None, str]:
             cut = start
             if cut > 0 and words[cut - 1] in ("a", "an", "the"):
                 cut -= 1
-            if cut > 0 and words[cut - 1] in ("in", "for", "after"):
+            if cut > 0 and words[cut - 1] in ("in", "for", "after", "and", "on"):   # "and"/"on": misheard "in"
                 cut -= 1
             rest = " ".join(words[:cut] + words[j + 1:])
             return seconds, rest

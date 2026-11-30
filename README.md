@@ -2,7 +2,8 @@
 
 A tiny, offline, clap-and-voice home assistant for macOS. Clap twice, say a command. No cloud, no account, no always-loaded AI model: it runs happily next to Premiere and Photoshop on an 8 GB Mac.
 
-- **👏👏 Clap twice**: hear a blip, then say a command
+- **🗣️ "Hey mini, …"**: say the wake word and a command in one go ("hey mini, what time is it"), or say "hey mini", wait for the blip, then the command. The wake word costs about 1% of one CPU core, and you can change it in `[wake]`.
+- **👏👏 Clap twice**: wake the Mac: screen on, plus a greeting if you were away
 - **👏👏👏 Clap three times**: goodnight. You get 5 seconds to cancel by clapping twice. Then it closes your apps (except the ones in `keep_open`), mutes and turns the screen off. Apps with unsaved work still ask you to save, so nothing gets lost.
 
 - **"open premiere pro"**, "launch photoshop", "start the editor": opens apps, fuzzy-matched, so "premier pro" works too
@@ -15,6 +16,11 @@ A tiny, offline, clap-and-voice home assistant for macOS. Clap twice, say a comm
 - **"what are my reminders"**, "clear my reminders"
 - **"goodnight"**: the same as a triple clap, without the countdown
 - **"go to sleep"**: screen off · **"lock"**: lock screen · **"never mind"**
+- **"next song"**, "pause the music", "play music", **"what's playing"**: Spotify
+- **"how much space is left"**: free disk space. It also warns you once when the disk drops below `warn_gb`.
+- **"new project retro mac"**: makes `~/Movies/Projects/Retro Mac/` with footage/audio/graphics/music/exports folders, copies your Premiere template (if you set one) and opens it
+- **"Your export … is done"**: said automatically when a new render in a watched folder (by default every project's `exports`) stops growing
+- **Schedules**: repeating announcements like "Time to post your Short" every Monday and Thursday at 18:00 (`[[schedule]]` in `config.toml`)
 - When you come home after being away (30+ minutes idle), the first double clap wakes the screen and greets you.
 
 Reminders ring with a sound, show a notification and are read out loud. They are saved, so they survive a restart. Set `also_apple_reminders = true` in `config.toml` to put them in Apple's Reminders app too, so they show up on your iPhone (macOS asks for permission the first time).
@@ -33,7 +39,7 @@ git clone <this repo> homebase && cd homebase
 ## Use
 
 ```bash
-./run.sh --calibrate   # clap a few times and watch the numbers
+./run.sh --calibrate   # clap, talk and type: shows what counts as a clap
 ./run.sh               # start listening
 ./run.sh --type        # test commands by typing, no mic needed
 ./run.sh --apps        # list every app it can open
@@ -41,9 +47,18 @@ git clone <this repo> homebase && cd homebase
 ./autostart.sh on      # start automatically at login (off to undo)
 ```
 
-**Calibrating:** in `--calibrate` mode, note the peak of your claps (say 0.6) and the peak of normal room noise and talking (say 0.15). Set `threshold` in `config.toml` between them, for example 0.35.
+**Calibrating:** `--calibrate` prints every loud sound and whether it counts as a clap:
+
+```
+👏 clap   loud 0.98   32 ms  sharpness 1.41
+   sound  loud 0.52   96 ms  sharpness 0.06 ← too dull (voice?)
+```
+
+Clap, talk and type for a bit. If claps are missed, lower `threshold` (loudness) or `min_sharpness`. If talking or typing counts as claps, raise them.
 
 **Microphone permission:** the first time, macOS asks whether Terminal may use the microphone. Allow it. With autostart, if nothing happens, check System Settings → Privacy & Security → Microphone.
+
+**Brand names:** at start-up HOMEBASE lists the app names the speech model can't hear (like "WhatsApp"). Give those a sound-alike in `[aliases]`, e.g. `"whats app" = "WhatsApp"`.
 
 **Pick your mic:** HOMEBASE uses the system's default input. Choose your USB mic in System Settings → Sound → Input.
 
@@ -87,7 +102,8 @@ Your commands win over built-in ones with the same phrase.
 
 More settings:
 
-- `voice`: robot voice. Try `say -v '?'` in Terminal for the list (Zarvox, Trinoids, Fred, Ralph...)
+- `voice` / `rate`: the macOS voice and its speed. Try `say -v '?'` in Terminal for the list (Daniel, Fred, Ralph, Zarvox...)
+- `tts`: want a natural-sounding voice? Run `./install.sh --piper` (~100 MB, offline neural voice, nothing goes in the repo). With `tts = "auto"` it's used automatically. It loads per sentence, so it holds no RAM in between.
 - `greeting`: what it says when you come home
 - `[aliases]`: your own names for apps ("editor" → VS Code)
 - `[goodnight]`: countdown length, which apps stay open, mute and screen off
@@ -107,6 +123,7 @@ Issues and pull requests are welcome. Keep it light and offline-first.
 
 ```bash
 python3 tests/test_all.py   # no mic or Mac needed; prints ✓/✗ and FAILS: n
+./.venv/bin/python tests/test_voice.py   # macOS: speaks test commands into the real listening loop
 ./run.sh --type --dry-run   # try commands without touching your Mac
 ```
 
@@ -115,6 +132,7 @@ How it's laid out (`homebase/`):
 - `main.py`: the main loop, command handling, goodnight, reminder thread
 - `clap.py`: clap detection · `commands.py`: sentence → intent (plain rules, no AI)
 - `apps.py`: finds and fuzzy-matches apps · `reminders.py`: reminder/timer parsing and storage
+- `schedule.py`: repeating announcements · `exports.py`: finished-render watcher · `projects.py`: new project folders
 - `server.py`: the local HTTP endpoint · `actions.py`: everything that touches macOS (the one file a Linux port would swap)
 
 ## License

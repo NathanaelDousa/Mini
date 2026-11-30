@@ -4,19 +4,55 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from rapidfuzz import fuzz, process
+
 FILLER = r"^(hey |ok |okay )?(mini |computer )?(please |can you |could you |would you )*"
 
 OPEN_WORDS = ["open", "launch", "start", "run", "fire up", "boot", "load"]
 CLOSE_WORDS = ["close", "quit", "exit", "kill", "shut down", "stop"]
 
-# Words the speech recognizer should listen for (used to build the grammar)
-COMMAND_VOCAB = set(
-    " ".join(OPEN_WORDS + CLOSE_WORDS).split()
-    + "hey mini computer please can you could would mode volume up down louder quieter "
-      "mute unmute what time is it sleep go to the screen lock nevermind never mind cancel "
-      "hello hi thanks thank goodnight good night everything all turn it off shut nothing ok okay "
-      "the app for me now show read remove".split()
-)
+# Whole sentences the speech recognizer may hear (its grammar). Whole phrases are far more
+# accurate than a loose word list, which glued words into nonsense like "my timers is it".
+FIXED_PHRASES = """
+what time is it|what's the time|what is the time|time
+volume up|volume down|turn it up|turn it down|louder|quieter|mute|unmute|un mute
+go to sleep|screen off|lock|lock the screen|lock screen
+goodnight|good night|night mode|close everything|shut everything down
+never mind|cancel|nothing|hello|hi|thanks|thank you
+next|next song|next track|skip|skip this song|previous song|previous track|last song
+pause|pause the music|stop the music|play|play music|play some music|resume|resume the music
+what's playing|what is playing|what song is this
+how much space is left|how much space do i have|disk space|how much free space
+what are my reminders|list my reminders|my reminders|show my reminders
+clear my reminders|clear my timers|cancel my reminders|cancel the timer
+""".replace("\n", "|").strip("|").split("|")
+# Starts of commands whose rest can be any words: the grammar hears the start, then the
+# audio is re-read without a grammar (see FREE_TEXT in main.py).
+FREE_STARTS = ["remind me", "set a timer", "set a timer for", "set a reminder", "timer for",
+               "start a timer", "start a timer for"]
+PROJECT_STARTS = ["new project", "create a new project", "make a new project", "new project called"]
+
+
+def grammar_phrases(app_names: list[str], custom: list[str], reminders: bool = True,
+                    projects: bool = True) -> list[str]:
+    """Every sentence the grammar allows: fixed commands, open/close per app, your commands."""
+    out = list(FIXED_PHRASES) + list(custom)
+    for name in app_names:
+        out += [name, f"open {name}", f"open the {name}", f"launch {name}", f"start {name}",
+                f"close {name}", f"quit {name}"]
+    out += [f"start {c}" for c in custom]
+    starts = (FREE_STARTS if reminders else []) + (PROJECT_STARTS if projects else [])
+    out += [f"{s} [unk]" for s in starts]
+    return out
+
+
+def snap(heard: str, phrases: list[str], cutoff: float = 75) -> str:
+    """The recognizer can blend sentences ("open photo start"); pick the closest allowed one.
+    Free-text commands (reminders, projects) are left alone: their words aren't in the grammar."""
+    if not heard or not phrases or heard.startswith(tuple(FREE_STARTS + PROJECT_STARTS)):
+        return heard
+    best = process.extractOne(heard, phrases, scorer=fuzz.ratio, score_cutoff=cutoff)
+    return best[0] if best else heard
 
 
 @dataclass
@@ -58,6 +94,26 @@ def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
     if t in {"hello", "hi", "thanks", "thank you"}:
         return Intent("hello", t)
 
+    # Music (before the close words, so "stop the music" pauses instead of quitting Spotify)
+    if re.fullmatch(r"(next|skip)( (the |this )?(song|track))?", t):
+        return Intent("music", "next")
+    if re.fullmatch(r"(previous|last) (song|track)|go back a (song|track)", t):
+        return Intent("music", "previous")
+    if re.fullmatch(r"(pause|stop)( (the )?(music|song|spotify))?", t) and t != "stop":
+        return Intent("music", "pause")
+    if re.fullmatch(r"(play|resume)( (the |some )?(music|song|spotify))?", t):
+        return Intent("music", "play")
+    if re.match(r"^whats?\b.*\b(playing|song)\b", t):
+        return Intent("music", "now")
+
+    if re.search(r"\b(disk space|storage|space left|free space|how much space)\b", t):
+        return Intent("disk")
+    # The name may be missing here: the speech grammar can't hear free words, so the
+    # audio gets re-read without it (see FREE_TEXT in main.py).
+    m = re.match(r"^(new|(create|make|start)( a)?( new)?) project\b( called| named)?\s*(.*)$", t)
+    if m:
+        return Intent("project", m.group(6))
+
     for w in sorted(OPEN_WORDS, key=len, reverse=True):
         if t.startswith(w + " "):
             target = t[len(w) + 1:]
@@ -70,8 +126,8 @@ def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
             target = re.sub(r"^(the |app )+", "", t[len(w) + 1:]).removesuffix(" app")
             return Intent("close", target)
 
-    if t in {"mute", "unmute"}:
-        return Intent("volume", t)
+    if t in {"mute", "unmute", "un mute"}:
+        return Intent("volume", t.replace(" ", ""))
     if re.search(r"\b(volume up|louder|turn it up)\b", t):
         return Intent("volume", "up")
     if re.search(r"\b(volume down|quieter|turn it down)\b", t):

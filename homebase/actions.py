@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
+import wave
 from pathlib import Path
 
 IS_MAC = sys.platform == "darwin"
@@ -21,8 +23,11 @@ QUIT_APPS_JS = (f'function run(argv) {{ const want = new Set(argv.map(n => n.toL
 
 
 class Mac:
-    def __init__(self, voice: str = "Zarvox", dry_run: bool = not IS_MAC):
+    def __init__(self, voice: str = "Daniel", dry_run: bool = not IS_MAC, rate: int = 0,
+                 piper_model: str | Path | None = None):
         self.voice = voice
+        self.rate = rate             # words per minute, 0 = the voice's normal speed
+        self.piper_model = piper_model   # a Piper .onnx voice: natural speech instead of `say`
         self.dry_run = dry_run
 
     def _run(self, *cmd: str, wait: bool = True) -> None:
@@ -41,7 +46,22 @@ class Mac:
     # ── speech & sound ──
     def say(self, text: str) -> None:
         print(f"  🗣  {text}")
-        self._run("say", "-v", self.voice, text)
+        if self.piper_model and not self.dry_run:
+            try:
+                return self._piper_say(text)
+            except Exception as e:           # missing package, broken model...: still speak
+                print(f"  (Piper failed: {e}; using the macOS voice)")
+        self._run("say", "-v", self.voice, *(["-r", str(self.rate)] if self.rate else []), text)
+
+    def _piper_say(self, text: str) -> None:
+        # Loaded per sentence (~0.5 s) and released after, so it holds no RAM between commands.
+        from piper import PiperVoice, SynthesisConfig
+        voice = PiperVoice.load(str(self.piper_model))
+        speed = SynthesisConfig(length_scale=175 / self.rate if self.rate else 1.0)
+        with tempfile.NamedTemporaryFile(suffix=".wav") as f:
+            with wave.open(f.name, "wb") as w:
+                voice.synthesize_wav(text, w, syn_config=speed)
+            subprocess.run(["afplay", f.name], check=False)
 
     def play(self, path: str | Path, wait: bool = True) -> None:
         if Path(path).exists():
@@ -67,6 +87,23 @@ class Mac:
             print("  [dry-run]", command)
         else:
             subprocess.Popen(command, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def open_path(self, path: str | Path) -> None:
+        self._run("open", str(path))
+
+    def spotify(self, what: str) -> str:
+        """next | previous | pause | play | now. Returns "song by artist" for `now`, "" if nothing."""
+        script = {"next": "next track", "previous": "previous track", "pause": "pause", "play": "play",
+                  "now": 'if player state is playing then return (name of current track) & " by " '
+                         '& (artist of current track)'}[what]
+        if self.dry_run:
+            print(f"  [dry-run] spotify {what}")
+            return "Some Song by Some Artist" if what == "now" else ""
+        # Only `play` may start Spotify; the rest do nothing when it isn't running.
+        guard = "" if what == "play" else 'if application "Spotify" is running then '
+        out = subprocess.run(["osascript", "-e", f'{guard}tell application "Spotify" to {script}'],
+                             capture_output=True, text=True).stdout
+        return out.strip()
 
     def notify(self, title: str, text: str) -> None:
         self._osa('on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv) '
