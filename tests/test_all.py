@@ -347,6 +347,20 @@ a.handle("what time is it")
 check("AI always, no AI: 'what time is it' answered offline", said[0].startswith("It is"), True)
 cfg["ai"]["mode"] = "fallback"
 
+# The AI may ask one question back; voice then listens for the answer, with the context.
+replies = iter([{"command": "", "answer": "Which mode do you mean?"}, {"command": "chill mode", "answer": ""}])
+asked.clear(); said.clear(); ran.clear()
+ai.ask = lambda c, s, t: asked.append(t) or next(replies)
+a.q, a.mac.beep = __import__("queue").Queue(), lambda: None
+a.hear = lambda audio: "the relaxed one"
+a.handle_and_follow_up("let's go into too much")
+check("AI asks back -> it listens and sends the answer with context",
+      ("Which mode do you mean?" in asked[1] and asked[1].endswith("the relaxed one")), True)
+check("...and then runs what the AI picked", ran[-1], "chill mode")
+check("...and stops listening after that", a.ai_question, None)
+for text in ["let's go into chill mode", "switch to work mode", "turn on edit mode", "start stream mode"]:
+    check(f"mode said naturally: {text!r}", parse(text, a.phrases).action, "custom")
+
 importlib_ai = __import__("importlib").reload(ai)          # undo the fakes above
 got = []
 

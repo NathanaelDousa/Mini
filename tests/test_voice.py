@@ -111,6 +111,7 @@ check("long pause after the wake word: asks again, then hears you",
 check("sound-alikes don't wake it (honey, hi mini, mini hey)",
       run(speech("honey, what time is it"), silence(1), speech("hi mini, open photoshop"), silence(1),
           speech("mini hey, what time is it")), [])
+check("mode said naturally", run(speech(f"{WAKE}, let's go into chill mode")), ["let's go into chill mode"])
 check("traffic question", run(speech(f"{WAKE}, how long to get home")), ["how long to get home"])
 heard = run(speech(f"{WAKE}, where is the nearest supermarket"))
 check("nearest place keeps the free word", bool(heard) and heard[0].endswith("supermarket"), True)

@@ -96,6 +96,7 @@ class Assistant:
         self.q: queue.Queue | None = None
         self.detector: ClapDetector | None = None
         self.muted_by_goodnight = False
+        self.ai_question: tuple[str, str, float] | None = None   # (what you said, what the AI asked, when)
         self.voice: Voice | None = None
         # Not normalize(): that strips a leading "hey", which is part of the wake phrase.
         self.wake_phrase = " ".join(cfg.get("wake", {}).get("phrase", "hey mini").lower().split())
@@ -330,8 +331,9 @@ class Assistant:
                 "written there (fill in <app>, <time>, <message>) and leave \"answer\" empty. Otherwise leave "
                 "\"command\" empty and put a reply in \"answer\": at most two short sentences, written to be "
                 "spoken aloud (no lists, markdown or emoji). If you don't know, say so briefly. "
-                "Never ask a question back: there is no conversation, the user can't reply. If the words are "
-                "garbled or clearly not meant for you (background talk, TV), leave both empty.\n\n"
+                "Only if you really can't tell what they want, ask one short question back, ending "
+                "with a question mark (the user can answer it). If the words are garbled or clearly not meant for you (background talk, TV), "
+                "leave both empty.\n\n"
                 f"Commands: {', '.join(fixed)}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>, "
                 "remind me in <number> minutes to <message>, remind me at <time> to <message>, "
                 "new project <name>, how long to work, how long to get home, nearest <kind of place>.\n"
@@ -349,7 +351,11 @@ class Assistant:
         # Say "One moment" only if the answer takes a while.
         wait = threading.Timer(3.0, self.say, ["One moment."])
         wait.start()
-        reply = ai.ask(self.cfg.get("ai", {}), self.ai_prompt(), text)
+        asked = text
+        if self.ai_question and time.time() - self.ai_question[2] < 60:   # the answer to its question
+            asked = f'(Earlier the user said "{self.ai_question[0]}" and you asked "{self.ai_question[1]}".) {text}'
+        self.ai_question = None
+        reply = ai.ask(self.cfg.get("ai", {}), self.ai_prompt(), asked)
         wait.cancel()
         if reply is None:
             if offline_ok:
@@ -361,6 +367,8 @@ class Assistant:
             self.handle_unlocked(reply["command"])
         elif reply["answer"]:
             self.say(reply["answer"])
+            if reply["answer"].rstrip().endswith("?"):    # it asked something: voice listens for the answer
+                self.ai_question = (text, reply["answer"], time.time())
         elif offline_ok:
             return False
         else:
@@ -685,14 +693,32 @@ class Assistant:
                 with self.q.mutex:   # don't hear ourselves (or the greeting after a clap)
                     self.q.queue.clear()
         if text := self.hear(audio):
-            return self.handle(text)
+            return self.handle_and_follow_up(text)
         self.say("Sorry, could you say that again?")
         with self.q.mutex:           # don't hear ourselves
             self.q.queue.clear()
         self.mac.beep()
         if text := self.hear([]):
-            return self.handle(text)
+            return self.handle_and_follow_up(text)
         self.say(self.cfg["assistant"]["not_understood"])
+
+    def handle_and_follow_up(self, text: str) -> None:
+        """Run the command; if the AI asked something back, listen for the answer (no wake word
+        needed), at most twice in a row."""
+        self.ai_question = None
+        for _ in range(3):
+            before = self.ai_question
+            self.handle(text)
+            if not self.ai_question or self.ai_question is before:   # no new question (or a plain command)
+                self.ai_question = None
+                return
+            with self.q.mutex:       # don't hear its own question
+                self.q.queue.clear()
+            self.mac.beep()
+            text = self.hear([])
+            if not text:
+                self.ai_question = None
+                return
 
     def hear(self, audio: list[bytes]) -> str:
         """Listen for up to [listen] max_seconds; the command, or "" if nothing usable came."""

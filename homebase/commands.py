@@ -36,6 +36,12 @@ PROJECT_STARTS = ["new project", "create a new project", "make a new project", "
 NEAR_STARTS = ["where is the nearest", "nearest", "find the nearest", "closest", "where is the closest"]
 
 
+# Ways to say "switch to a mode": "let's go into chill mode", "switch to work mode".
+MODE_STARTS = ["start", "go to", "go into", "let's go to", "let's go into", "switch to", "switch into",
+               "turn on", "activate", "enable", "time for"]
+MODE_PREFIX = re.compile(r"^(let s |lets )?(go (in)?to|switch (in)?to|turn on|activate|enable|start|time for) (the )?")
+
+
 def grammar_phrases(app_names: list[str], custom: list[str], reminders: bool = True,
                     projects: bool = True) -> list[str]:
     """Every sentence the grammar allows: fixed commands, open/close per app, your commands."""
@@ -43,7 +49,7 @@ def grammar_phrases(app_names: list[str], custom: list[str], reminders: bool = T
     for name in app_names:
         out += [name, f"open {name}", f"open the {name}", f"launch {name}", f"start {name}",
                 f"close {name}", f"quit {name}"]
-    out += [f"start {c}" for c in custom]
+    out += [f"{s} {c}" for s in MODE_STARTS for c in custom]
     starts = (FREE_STARTS if reminders else []) + (PROJECT_STARTS if projects else []) + NEAR_STARTS
     out += [f"{s} [unk]" for s in starts]
     return out
@@ -81,6 +87,8 @@ def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
         return Intent("unknown")
     if t in custom:
         return Intent("custom", custom[t])
+    if MODE_PREFIX.sub("", t) in custom:
+        return Intent("custom", custom[MODE_PREFIX.sub("", t)])
     m = re.match(r"^(ask|question)( you)?\b\s*(.*)$", t)
     if m:
         return Intent("ask", m.group(3))
