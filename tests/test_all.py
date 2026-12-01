@@ -322,7 +322,7 @@ check("disk: re-arms after space is freed", b.state.get("disk_warned_on"), "")
 from mini.actions import Mac
 m = Mac("Daniel", dry_run=False, rate=160, piper_model="/nonexistent/voice.onnx")
 said = []
-m._run = lambda *cmd, wait=True: said.append(cmd)
+m._stoppable = lambda cmd: said.append(tuple(cmd))
 m.say("hi")
 check("broken Piper falls back to say (with rate)", said, [("say", "-v", "Daniel", "-r", "160", "hi")])
 
@@ -355,7 +355,7 @@ for reply, want_said, want_ran in [
     (None, ["Sorry, I couldn't reach the AI."], []),
 ]:
     said.clear(); ran.clear()
-    ai.ask = lambda c, s, t, r=reply, **kw: r
+    ai.ask = lambda c, s, t, *n, r=reply, **kw: r
     a.ask_ai("whatever")
     check(f"AI reply {reply} -> runs {want_ran}, says {want_said}", (ran, said), (want_ran, want_said))
 
@@ -378,7 +378,7 @@ for text, reply, want_asked, want_ran in [
     ("goodnight", {"command": "", "answer": "nope"}, False, ["goodnight"]),          # never goes to the AI
 ]:
     said.clear(); ran.clear(); asked.clear()
-    ai.ask = lambda c, s, t, r=reply, **kw: asked.append(t) or r
+    ai.ask = lambda c, s, t, *n, r=reply, **kw: asked.append(t) or r
     a.handle(text)
     check(f"AI always: {text!r} (AI says {reply}) -> asked {want_asked}, ran {want_ran}",
           (bool(asked), ran, len(asked)), (want_asked, want_ran, int(want_asked)))
@@ -407,7 +407,7 @@ for text in ["let's go into chill mode", "switch to work mode", "turn on edit mo
 from mini import main as hb
 calls = []
 def fake_ask(reply):
-    return lambda c, s, msgs, n=300, on_usage=None: calls.append((s, [dict(m) for m in msgs] if isinstance(msgs, list) else msgs, n)) or reply
+    return lambda c, s, msgs, max_tokens=300, **kw: calls.append((s, [dict(m) for m in msgs] if isinstance(msgs, list) else msgs, max_tokens)) or reply
 for text in ["let's talk", "lets chat", "talk to me", "conversation mode"]:
     check(f"parse {text!r} -> talk", parse(text, a.phrases).action, "talk")
 for text in ["that's all", "bye", "goodbye", "stop talking"]:
@@ -461,7 +461,7 @@ calls.clear()
 ai.ask = fake_ask({"command": "", "answer": "It steadies the camera."})
 a.handle_and_follow_up("let's talk")
 check("talk: listens without the wake word until silence", (len(calls), a.talk), (2, None))
-ai.ask = lambda c, s, t, n=300, **kw: None
+ai.ask = lambda c, s, t, **kw: None
 a.handle("let's talk"); said.clear()
 a.handle("why is the sky blue")
 check("talk: no AI reachable -> says so and ends", (said, a.talk), (["Sorry, I couldn't reach the AI, so I can't talk right now."], None))
@@ -549,6 +549,21 @@ class FakeAPI(http.server.BaseHTTPRequestHandler):
         got.append((self.path, self.headers["Authorization"],
                     json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
         content = '{"command": "", "answer": "hi"}'
+        sent = got[-1][2]
+        if sent.get("stream"):                     # streamed: the answer in small pieces
+            pieces = ['{"command": "", ', '"answer": "The latest is', ' V4. It came', ' out in May."}']
+            self.send_response(200)
+            self.end_headers()
+            for piece in pieces:
+                if self.path == "/api/chat":
+                    self.wfile.write(json.dumps({"message": {"content": piece}, "done": False}).encode() + b"\n")
+                else:
+                    self.wfile.write(b"data: " + json.dumps({"choices": [{"delta": {"content": piece}}]}).encode() + b"\n\n")
+            if self.path == "/api/chat":
+                self.wfile.write(json.dumps({"message": {"content": ""}, "done": True, "prompt_eval_count": 50, "eval_count": 12}).encode() + b"\n")
+            else:
+                self.wfile.write(b'data: {"choices": [], "usage": {"prompt_tokens": 50, "completion_tokens": 12}}\n\ndata: [DONE]\n\n')
+            return
         body = json.dumps({"message": {"content": content}} if self.path == "/api/chat"     # Ollama
                           else {"choices": [{"message": {"content": content}}],
                                 "usage": {"prompt_tokens": 120, "completion_tokens": 9}}).encode()
@@ -590,7 +605,21 @@ reply = ai.ask({"providers": ["ollama", "deepseek"], "ollama": {"url": dead},
                 "deepseek": {"model": "deepseek-chat", "url": url}}, "system", "hello")
 check("AI: Ollama not running -> the next provider", reply, {"command": "", "answer": "hi"})
 check("AI: Ollama running? (fake server has no /api/tags; closed port)", (ai.ollama_running(url), ai.ollama_running(dead)), (False, False))
+for name, pc in [("deepseek", {"model": "deepseek-chat", "url": url}), ("ollama", {"model": "llama3.2:3b", "url": url})]:
+    feed, used = ai.AnswerFeed(), []
+    reply = ai.ask({"providers": [name], name: pc}, "system", "hello", on_answer=feed.update,
+                   on_usage=lambda *u: used.append(u))
+    feed.close()
+    check(f"AI: {name} streams the answer sentence by sentence",
+          (list(feed.sentences()), reply["answer"], used), (["The latest is V4.", "It came out in May."],
+                                                            "The latest is V4. It came out in May.", [(name, 50, 12)]))
 api.shutdown()
+ai.ask = lambda *args, **kw: None    # from here on no real AI: tests below must never reach the internet
+
+check("AI: answer so far, once the command is known to be empty",
+      [ai.partial_answer(t) for t in ['{"command": "', '{"command": "pause", "answer": "x',
+                                      '{"command": "", "answer": "Hi. It\\u00', '{"command": "", "answer": "say \\"hi\\"']],
+      [None, None, "Hi. It", 'say "hi"'])
 
 # ── settings from the panel ──
 import tomllib
@@ -749,10 +778,10 @@ check("settings: a Kokoro voice", settings.check({"assistant": {"tts": "kokoro",
 # Kokoro failing falls back to Piper, then the macOS voice: it always says something.
 class Broken:
     voice, speed = "af_heart", 1.0
-    def speak(self, text): raise RuntimeError("model gone")
+    def speak(self, *args): raise RuntimeError("model gone")
 spoken = []
 km = Mac("Daniel", dry_run=False, kokoro=Broken())
-km._run = lambda *cmd, **_: spoken.append(cmd)
+km._stoppable = lambda cmd: spoken.append(tuple(cmd))
 km.say("hello")
 check("voice: Kokoro broken -> still speaks (backup)", spoken[0][:3], ("say", "-v", "Daniel"))
 from mini import kokoro
@@ -959,6 +988,44 @@ opened = [x for x in done if x[0] == "open"]
 c.handle("undo that")
 check("undo: a mode's apps are closed again", done[-1][1:], tuple(a for _, a in opened if a not in ("Finder", "Spotify")))
 check("undo: status says when there's something to undo", c.status()["undo"], False)
+
+# ── smooth talking: streamed answers, cutting in, timing ──
+from types import SimpleNamespace
+from mini.voice import Voice
+st = Assistant(load_config(), dry_run=True)
+st.cfg.setdefault("ai", {})["providers"] = ["deepseek"]
+st.cfg.setdefault("features", {})["ai"] = True
+spoken = []
+st.mac.say = lambda text: spoken.extend([text] if isinstance(text, str) else list(text))
+def streaming_ask(cfg, system, text, max_tokens=300, on_usage=None, on_answer=None):
+    for so_far in ["Paris is", "Paris is the capital. It has", "Paris is the capital. It has two million people."]:
+        on_answer(so_far)
+    return {"command": "", "answer": "Paris is the capital. It has two million people."}
+ai.ask = streaming_ask
+st.ask_ai("what is the capital of france")
+check("streamed answer: spoken once, sentence by sentence", spoken, ["Paris is the capital.", "It has two million people."])
+ai.ask = lambda *args, **kw: None
+
+fake = SimpleNamespace(wake_phrase="hey mini", min_conf=0.9)
+res = lambda *ws, conf=1.0: {"result": [{"word": w, "conf": conf} for w in ws]}
+check("cut in: stop / hey mini / unsure / Mini's own word", [
+    Voice.cut_in(fake, res("stop")), Voice.cut_in(fake, res("hey", "mini")), Voice.cut_in(fake, res("stop", conf=0.5)),
+    Voice.cut_in(fake, res("stop"), "Stopping the music."), Voice.cut_in(fake, res("hey", "mini"), "Stop.")],
+    ["stop", "hey mini", "", "", "hey mini"])
+
+hushed = Mac("Daniel", dry_run=False)
+played = []
+def play_then_cut(cmd):
+    played.append(cmd[-1])
+    hushed.hush.set()                     # you cut in during the first sentence
+hushed._stoppable = play_then_cut
+hushed.say(iter(["First.", "Second.", "Third."]))
+check("cut in: the rest isn't said", played, ["First."])
+
+st.timing = {"spoke": 100.0, "waited": 0.5, "heard": 100.7, "ai": 100.8, "ai_first": 101.6, "sound": 101.9}
+st.report_timing("what is the capital of france")
+e = st.latency[-1]
+check("timing: where the time went", (e["total"], e["silence"], e["reading"], e["ai"], e["mini"]), (1.9, 0.5, 0.2, 0.8, 0.4))
 
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)

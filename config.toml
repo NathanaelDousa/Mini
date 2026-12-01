@@ -153,6 +153,9 @@ max_seconds = 8
 # After a command, keep listening this long for another one, no "hey mini" needed (0 = off).
 # Only real commands count then, so talk in the room isn't sent to the AI.
 more_seconds = 5
+# While Mini talks, say "stop" (it goes quiet) or "hey mini" (it stops and listens). Very loud
+# speakers can drown you out; turn it off if Mini ever stops itself.
+cut_in = true
 model_path = "models/vosk-model-small-en-us-0.15"
 # Restrict speech recognition to command words + your app names (much more accurate)
 use_grammar = true

@@ -34,6 +34,8 @@ class Mac:
         self.piper_model = piper_model   # a Piper .onnx voice: light and natural
         self.kokoro = kokoro         # a kokoro.KokoroVoice: the realistic (heavier) voice
         self.dry_run = dry_run
+        self.hush = threading.Event()    # set: stop talking now (you cut in with "stop" or "hey mini")
+        self.on_sound = lambda: None     # called as each sound starts playing (main.py times replies)
 
     def _run(self, *cmd: str, wait: bool = True) -> None:
         if self.dry_run:
@@ -49,24 +51,59 @@ class Mac:
         self._run("osascript", "-e", script, *args)
 
     # ── speech & sound ──
-    def say(self, text: str) -> None:
-        print(f"  🗣  {text}")
+    def say(self, text) -> None:
+        """Speak `text`: a string, or sentences as they come in (an AI answer that is still being
+        written). Stops early when `hush` is set."""
+        self.hush.clear()
+        parts = iter([text] if isinstance(text, str) else text)
+        taken: list[str] = []            # sentences already handed to a voice, for the fallback
+
+        def take():
+            for p in parts:
+                if self.hush.is_set():
+                    return
+                print(f"  🗣  {p}")
+                taken.append(p)
+                yield p
         if self.kokoro and not self.dry_run:
             try:
-                return self.kokoro.speak(text)
+                return self.kokoro.speak(take(), self.afplay, self.hush)
             except Exception as e:           # missing package, broken model...: still speak
                 print(f"  (Kokoro failed: {e}; using Piper)")
-        if self.piper_model and not self.dry_run:
-            try:
-                return self._piper_say(text)
-            except Exception as e:
-                print(f"  (Piper failed: {e}; using the macOS voice)")
-        self._run("say", "-v", self.voice, *(["-r", str(self.rate)] if self.rate else []), text)
+                parts, taken[:] = iter([" ".join([*taken, *parts])]), []
+        for p in take():
+            if self.piper_model and not self.dry_run:
+                try:
+                    self._piper_say(p)
+                    continue
+                except Exception as e:
+                    print(f"  (Piper failed: {e}; using the macOS voice)")
+            cmd = ["say", "-v", self.voice, *(["-r", str(self.rate)] if self.rate else []), p]
+            if self.dry_run:
+                self._run(*cmd)
+                continue
+            self.on_sound()
+            self._stoppable(cmd)
+
+    def afplay(self, path: str | Path) -> None:
+        """Play a sound file, waiting for it to end unless `hush` stops it first."""
+        if self.dry_run or self.hush.is_set():
+            return
+        self.on_sound()
+        self._stoppable(["afplay", str(path)])
+
+    def _stoppable(self, cmd: list[str]) -> None:
+        p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        while p.poll() is None:
+            if self.hush.wait(0.03):
+                p.terminate()
+                p.wait()
+                return
 
     def _piper_say(self, text: str) -> None:
         with tempfile.NamedTemporaryFile(suffix=".wav") as f:
             self._piper_wav(text, f.name)
-            subprocess.run(["afplay", f.name], check=False)
+            self.afplay(f.name)
 
     def _piper_wav(self, text: str, path: str) -> None:
         # Loaded per sentence (~0.5 s) and released after, so it holds no RAM between commands.
@@ -104,7 +141,8 @@ class Mac:
         path = self.render(text)
         if path and path.exists():
             print(f"  🗣  {text}")
-            self.play(path)
+            self.hush.clear()
+            self.afplay(path)
         else:
             self.say(text)
 

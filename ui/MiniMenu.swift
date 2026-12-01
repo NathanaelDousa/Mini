@@ -15,6 +15,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let menu = NSMenu()
     var status: [String: Any]?          // last /status reply; nil = Mini isn't running
     var timer: Timer?
+    var live: Timer?
+    var state = ""                      // "listening" (talk now, no wake word), "talking" or ""
 
     func applicationDidFinishLaunching(_ note: Notification) {
         menu.delegate = self
@@ -22,6 +24,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refresh() }
         timer?.tolerance = 2            // lets macOS bundle wake-ups: saves energy
+        // What Mini is doing right now (a tiny reply), so the icon shows when you can just talk.
+        live = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.refreshState() }
+        live?.tolerance = 0.2
     }
 
     // MARK: talking to Mini
@@ -48,6 +53,17 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    func refreshState() {
+        guard status != nil else { return }
+        request("setup") { [weak self] json in
+            let s = json?["state"] as? String ?? ""
+            if s != self?.state {
+                self?.state = s
+                self?.updateIcon()
+            }
+        }
+    }
+
     func run(_ text: String) {
         request("do", body: ["text": text]) { [weak self] _ in self?.refresh() }
     }
@@ -57,7 +73,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func updateIcon() {
         let paused = status?["paused"] as? Bool ?? false
         let inCall = !(status?["call"] as? String ?? "").isEmpty
-        let symbol = status == nil ? "waveform.slash" : paused ? "mic.slash" : inCall ? "phone" : "waveform"
+        let symbol = status == nil ? "waveform.slash" : paused ? "mic.slash" : inCall ? "phone"
+            : state == "listening" ? "ear.fill" : state == "talking" ? "speaker.wave.2.fill" : "waveform"
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Mini")
         image?.isTemplate = true        // follows the light/dark menu bar
         item.button?.image = image

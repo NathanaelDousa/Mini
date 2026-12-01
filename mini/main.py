@@ -125,10 +125,17 @@ class Assistant:
         # The conversation in progress: {"history": [...], "summary": str, "last": time}. Memory only.
         self.talk: dict | None = None
         self.voice: Voice | None = None
+        # How quick replies are: when you stopped talking, Mini understood, the AI started and
+        # answered, the first sound. One command at a time; the last 20 go to the panel.
+        self.timing: dict = {}
+        self.latency = collections.deque(maxlen=20)
+        self.mac.on_sound = lambda: self.lap("sound")
+        self.loop_thread: threading.Thread | None = None   # the mic loop: the only one that may cut in
+        self.cut_in = ""                                    # "stop" or the wake phrase: you talked over Mini
         # Not normalize(): that strips a leading "hey", which is part of the wake phrase.
         self.wake_phrase = " ".join(cfg.get("wake", {}).get("phrase", "hey mini").lower().split())
         # For the panel's setup: mic level now, the last loud sound and the last wake phrase heard.
-        self.live = {"level": 0.0, "sound": None, "wake": None, "listening": False, "mic": "",
+        self.live = {"level": 0.0, "sound": None, "wake": None, "listening": False, "mic": "", "state": "",
                      "threshold": cfg["clap"]["threshold"], "wake_phrase": self.wake_phrase,
                      "min_conf": cfg.get("wake", {}).get("min_confidence", 0.9)}
 
@@ -170,10 +177,65 @@ class Assistant:
             self.mac.volume("unmute")
             self.muted_by_goodnight = False
 
-    def say(self, text: str) -> None:
-        self.remember({"t": time.time(), "said": text})
-        with self.speak_lock:
-            self.mac.say(text)
+    def say(self, text) -> None:
+        """Say `text`: a string, or sentences as they come in (see ask_spoken). From the mic loop,
+        you can cut in with "stop" or the wake phrase (self.cut_in says which)."""
+        said: list[str] = []
+        parts = [text] if isinstance(text, str) else text
+        done = threading.Event()
+        watcher = None
+        if (threading.current_thread() is self.loop_thread and self.voice and self.q
+                and self.cfg["listen"].get("cut_in", True) and not self.in_call):
+            watcher = threading.Thread(target=self.watch_cut_in, args=(done, said), daemon=True)
+            watcher.start()
+        before, self.live["state"] = self.live.get("state", ""), "talking"
+        try:
+            with self.speak_lock:
+                self.mac.say(said.append(s) or s for s in parts)
+        finally:
+            self.live["state"] = before
+            done.set()
+            if watcher:
+                watcher.join()
+        if said:
+            self.remember({"t": time.time(), "said": " ".join(said)})
+
+    def watch_cut_in(self, done: threading.Event, saying: list[str]) -> None:
+        """While Mini talks: reads the mic for "stop" or the wake phrase, and stops the voice.
+        Measured on Mini's real echo (tests/bench_cut_in.py): 44 of 45 heard, no false stops."""
+        rec = self.voice.new_cut_in()
+        while not done.is_set():
+            try:
+                block = bytes(self.q.get(timeout=0.05))
+            except queue.Empty:
+                continue
+            if rec.AcceptWaveform(block) and (hit := self.voice.cut_in(json.loads(rec.Result()), " ".join(saying))):
+                print(f"  ✋ you cut in: {hit}")
+                self.cut_in = hit
+                self.mac.hush.set()
+                return
+
+    def lap(self, name: str) -> None:
+        """Note when a step of the current voice command happened (the first time only)."""
+        if self.timing:
+            self.timing.setdefault(name, time.time())
+
+    def report_timing(self, said: str) -> None:
+        """One line: where the time went between you stopping talking and Mini answering."""
+        t, self.timing = self.timing, {}
+        if not t.get("spoke"):
+            return
+        end = t.get("sound") or time.time()
+        ai_end = t.get("ai_first") or t.get("ai_done")
+        entry = {"t": round(time.time()), "said": said[:60], "total": end - t["spoke"],
+                 "silence": t["waited"], "reading": t["heard"] - t["spoke"] - t["waited"],
+                 "ai": ai_end - t["ai"] if "ai" in t and ai_end else 0.0, "sound": "sound" in t}
+        entry["mini"] = entry["total"] - entry["silence"] - entry["reading"] - entry["ai"]
+        entry = {k: round(v, 2) if isinstance(v, float) else v for k, v in entry.items()}
+        self.latency.append(entry)
+        print(f"  ⏱  {entry['total']:.2f} s from you to {'Mini talking' if entry['sound'] else 'done'}: "
+              f"waiting for silence {entry['silence']:.2f}, reading {entry['reading']:.2f}, "
+              f"AI {entry['ai']:.2f}, Mini {entry['mini']:.2f}")
 
     # ── for the web panel and menu bar (server.py) ──
     def status(self) -> dict:
@@ -198,6 +260,7 @@ class Assistant:
             "reminders": [{"id": r.id, "message": r.message, "due": r.due} for r in self.reminders.upcoming()],
             "recent": list(self.recent),
             "usage": self.usage(),
+            "latency": list(self.latency),
         }
 
     def settings(self) -> dict:
@@ -631,15 +694,13 @@ class Assistant:
         if self.recent and "heard" in self.recent[-1]:
             self.recent[-1]["action"] = "ai"        # the panel shows "Asked AI"
             self.save_state(recent=list(self.recent))
-        # Say "One moment" only if the answer takes a while.
-        wait = threading.Timer(3.0, self.say, ["One moment."])
-        wait.start()
         asked = text
         if self.ai_question and time.time() - self.ai_question[2] < 60:   # the answer to its question
             asked = f'(Earlier the user said "{self.ai_question[0]}" and you asked "{self.ai_question[1]}".) {text}'
         self.ai_question = None
-        reply = ai.ask(self.cfg.get("ai", {}), self.ai_prompt(asked), asked, on_usage=self.count_ai)
-        wait.cancel()
+        reply, spoken = self.ask_spoken(self.ai_prompt(asked), asked)
+        if reply is None and spoken:
+            return True
         if reply is None:
             if offline_ok:
                 return False
@@ -649,7 +710,8 @@ class Assistant:
         if reply["command"] and self.ai_command_ok(reply["command"]):
             self.handle_unlocked(reply["command"])
         elif reply["answer"]:
-            self.say(reply["answer"])
+            if not spoken:
+                self.say(reply["answer"])
             if reply["answer"].rstrip().endswith("?"):    # it asked something: voice listens for the answer
                 self.ai_question = (text, reply["answer"], time.time())
         elif offline_ok:
@@ -659,6 +721,31 @@ class Assistant:
         else:                        # the AI thinks it wasn't meant for us (talk in the room, a call): stay quiet
             print("  (AI: not meant for me, staying quiet)")
         return True
+
+    def ask_spoken(self, system: str, text, max_tokens: int = 300) -> tuple[dict | None, bool]:
+        """ai.ask, speaking the answer sentence by sentence while the AI is still writing it.
+        Returns (reply, spoken): spoken = the answer has been said already."""
+        feed, out = ai.AnswerFeed(), {}
+
+        def work():
+            try:
+                out["reply"] = ai.ask(self.cfg.get("ai", {}), system, text, max_tokens=max_tokens,
+                                      on_usage=self.count_ai, on_answer=feed.update)
+            finally:
+                feed.close()
+        self.lap("ai")
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        wait = threading.Timer(3.0, self.say, ["One moment."])   # only if the answer takes a while
+        wait.start()
+        feed.started.wait()
+        wait.cancel()
+        if feed.streamed():
+            self.lap("ai_first")
+            self.say(feed.sentences())
+        worker.join()
+        self.lap("ai_done")
+        return out.get("reply"), feed.streamed()
 
     # ── conversation ("let's talk") ──
     def talking(self) -> bool:
@@ -717,10 +804,7 @@ class Assistant:
         t = self.talk
         t["history"].append({"role": "user", "content": text})
         self.trim_talk()
-        wait = threading.Timer(3.0, self.say, ["One moment."])
-        wait.start()
-        reply = ai.ask(self.cfg.get("ai", {}), self.talk_prompt(), t["history"], TALK_MAX_TOKENS, on_usage=self.count_ai)
-        wait.cancel()
+        reply, spoken = self.ask_spoken(self.talk_prompt(), t["history"], TALK_MAX_TOKENS)
         t["last"] = time.time()
         if reply is None:
             self.talk = None
@@ -735,7 +819,8 @@ class Assistant:
             self.ask_ai(text)
         elif reply["answer"]:
             t["history"].append({"role": "assistant", "content": reply["answer"]})
-            self.say(reply["answer"])
+            if not spoken:
+                self.say(reply["answer"])
         else:
             t["history"].pop()
             self.say(self.cfg["assistant"]["not_understood"])
@@ -1017,6 +1102,7 @@ class Assistant:
         self.detector = det = self.clap_detector()
         use_wake = self.on("wake")
         self.q = q = queue.Queue()
+        self.loop_thread = threading.current_thread()
         self.mic_name = sd.query_devices(self.mic(), "input")["name"]
         if use_wake or "listen" in actions.values():   # the speech model only loads if needed
             listen = self.cfg["listen"]
@@ -1182,7 +1268,21 @@ class Assistant:
         self.ai_question = None
         for turn in range(30):
             before = self.ai_question
+            if self.voice and self.voice.ended:
+                self.timing = {"spoke": self.voice.ended, "waited": self.voice.waited, "heard": time.time()}
+            self.cut_in = ""
             self.handle(text)
+            self.report_timing(text)
+            if self.cut_in == "stop":            # you said "stop" over Mini: that's it
+                self.ai_question = self.pending_confirm = self.menu_choice = None
+                return
+            if self.cut_in:                      # "hey mini" over Mini: it stops and listens
+                self.ai_question = self.pending_confirm = self.menu_choice = None
+                self.mac.hush.clear()
+                if not (text := self.hear([])):
+                    self.talk = None
+                    return
+                continue
             if self.pending_confirm or self.menu_choice or self.talk:   # "Delete, Clip? Say yes" / talking
                 pass
             elif not self.ai_question or self.ai_question is before or turn >= 2:   # no new question
@@ -1207,6 +1307,13 @@ class Assistant:
     def hear(self, audio: list[bytes], seconds: float = 0, commands_only: bool = False) -> str:
         """Listen for up to `seconds` ([listen] max_seconds); the command, or "" if nothing usable came.
         `commands_only`: words that aren't a command are ignored (not passed on to the AI)."""
+        self.live["state"] = "listening"        # the menu bar shows it: you can talk now, no wake word
+        try:
+            return self._hear(audio, seconds, commands_only)
+        finally:
+            self.live["state"] = ""
+
+    def _hear(self, audio: list[bytes], seconds: float, commands_only: bool) -> str:
         end = time.time() + (seconds or self.cfg["listen"]["max_seconds"])
         while time.time() < end:
             text, audio = self.voice.listen(audio, end - time.time())

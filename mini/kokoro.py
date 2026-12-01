@@ -80,31 +80,54 @@ class KokoroVoice:
         """All of `text` into one .wav file."""
         self._make(text, path)
 
-    def speak(self, text: str) -> None:
-        """Plays sentence by sentence; the next one is made while the current one plays."""
+    def speak(self, text, play, stop: threading.Event | None = None) -> None:
+        """Plays sentence by sentence with `play(path)`; the next one is made while the current one
+        plays. `text` is a string or sentences as they come in (an AI answer still being written).
+        `stop` set (you cut in) ends it: what's left isn't made."""
         ready: queue.Queue = queue.Queue(maxsize=2)
+        done = threading.Event()
+
+        def put(item) -> bool:
+            while not done.is_set():
+                try:
+                    ready.put(item, timeout=0.2)
+                    return True
+                except queue.Full:
+                    pass
+            return False
 
         def make():
             try:
-                for s in sentences(text):
-                    name = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
-                    self._make(s, name)
-                    ready.put(name)
+                for part in ([text] if isinstance(text, str) else text):
+                    for s in sentences(part):
+                        name = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
+                        self._make(s, name)
+                        if not put(name):
+                            Path(name).unlink(missing_ok=True)
+                            return
             except Exception as e:
-                ready.put(e)
+                put(e)
             finally:
-                ready.put(None)
+                put(None)
 
         threading.Thread(target=make, daemon=True).start()
         played = False
-        while (item := ready.get()) is not None:
-            if isinstance(item, Exception):
-                if not played:
-                    raise item                     # nothing said yet: Mac.say falls back to Piper
-                break
-            subprocess.run(["afplay", item], check=False)
-            Path(item).unlink(missing_ok=True)
-            played = True
+        try:
+            while (item := ready.get()) is not None:
+                if isinstance(item, Exception):
+                    if not played:
+                        raise item                     # nothing said yet: Mac.say falls back to Piper
+                    break
+                play(item)
+                Path(item).unlink(missing_ok=True)
+                played = True
+                if stop and stop.is_set():
+                    break
+        finally:
+            done.set()                                 # the maker stops after its current sentence
+            while not ready.empty():
+                if isinstance(item := ready.get_nowait(), str):
+                    Path(item).unlink(missing_ok=True)
 
 
 def worker(folder: Path, keep: float) -> None:

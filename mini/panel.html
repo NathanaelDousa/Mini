@@ -381,6 +381,11 @@
         <p class="note">AI tokens and online requests per day, last 30 days. Costs are estimates from [ai.prices] in config.toml.</p>
         <div id="usage"><div class="msg">Nothing used yet.</div></div>
       </section>
+      <section class="card" aria-labelledby="speedTitle" data-show="activity" style="view-transition-name:card-speed">
+        <h2 id="speedTitle">Reply speed</h2>
+        <p class="note">Time from when you stop talking to when Mini answers, for the last voice commands.</p>
+        <div id="speed"><div class="msg">No voice commands yet.</div></div>
+      </section>
       <section class="tiles" id="tiles" aria-label="Modes and controls" data-show="dashboard modes" style="view-transition-name:card-tiles"></section>
       <form class="card" id="modeForm" autocomplete="off" data-show="modes" style="view-transition-name:card-modeform">
         <h2 id="modeFormTitle">New mode</h2>
@@ -662,6 +667,7 @@
     renderTiles(s);
     renderReminders(s);
     renderUsage(s.usage);
+    renderSpeed(s.latency);
   }
 
   async function refresh() {
@@ -1097,6 +1103,17 @@
     };
     setHTML($("usage"), u.days.slice(0, 7).map(line).join("") +
       `<p class="msg">Last 30 days: about ${usd(u.cost_30d)} of AI.</p>`);
+  }
+
+  // ── reply speed ──
+  function renderSpeed(list) {
+    if (!list || !list.length) return;
+    const sorted = list.map(e => e.total).sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    const row = e => `<div class="check"><span class="dot"></span><div><b>${esc(e.said)}</b>
+      <small>waiting for silence ${e.silence.toFixed(1)} s · reading ${e.reading.toFixed(1)} s${e.ai ? ` · AI ${e.ai.toFixed(1)} s` : ""} · Mini ${e.mini.toFixed(1)} s</small></div>
+      <span class="msg">${e.total.toFixed(1)} s</span></div>`;
+    setHTML($("speed"), `<p class="msg">Typical: ${median.toFixed(1)} s.</p>` + list.slice(-5).reverse().map(row).join(""));
   }
 
   // ── health ──

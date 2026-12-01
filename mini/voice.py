@@ -33,6 +33,13 @@ BLOCK = 512          # 32 ms per block
 LOOKALIKES = {"hey mini": ["hi mini", "honey", "money", "hey mommy", "hey man", "a mini", "my knee"]}
 
 
+# Said while Mini talks, these stop it. Decoys: common words in Mini's answers that sound a bit
+# like them, so its own voice coming back through the mic isn't read as "stop" (measured in
+# tests/bench_cut_in.py).
+CUT_IN = ["stop", "mini stop", "be quiet", "enough"]
+CUT_IN_DECOYS = ["top", "step", "shop", "stuff", "the", "it", "is", "a", "and", "of", "to", "in"]
+
+
 def lookalikes(wake: str) -> list[str]:
     if wake in LOOKALIKES:
         return LOOKALIKES[wake]
@@ -62,6 +69,7 @@ class Voice:
         self.grammar: list[str] = []          # sentences we know, for snap()
         self.of_the_moment: list[str] = []    # extra sentences for the next listen(): the front app's menus
         self.command_grammar = None           # None = no grammar: free listening for commands too
+        self.ended, self.waited = 0.0, 0.0    # when you last stopped talking; see _timed()
         if use_grammar:
             known = lambda phrase: all(w == "[unk]" or model.vosk_model_find_word(w) >= 0
                                        for w in phrase.split())
@@ -91,6 +99,29 @@ class Voice:
         rec.SetWords(True)                    # word start times: to cut audio at the wake phrase
         return rec
 
+    def new_cut_in(self):
+        """A recognizer for while Mini talks: only "stop" and the wake phrase (plus sound-alikes
+        that soak up Mini's own voice coming back through the mic)."""
+        known = [p for p in [*CUT_IN, self.wake_phrase, f"{self.wake_phrase} stop", *lookalikes(self.wake_phrase),
+                             *CUT_IN_DECOYS] if all(self.model.vosk_model_find_word(w) >= 0 for w in p.split())]
+        rec = self.Rec(self.model, RATE, json.dumps([*dict.fromkeys(known), "[unk]"]))
+        rec.SetWords(True)
+        return rec
+
+    def cut_in(self, result: dict, saying: str = "") -> str:
+        """"stop" or the wake phrase if `result` holds one said with confidence, else "".
+        A word Mini is saying itself ("Stopping the music") doesn't count: that's its own echo."""
+        words = result.get("result", [])
+        said, own = [w["word"] for w in words], saying.lower()
+        for phrase in (self.wake_phrase, *CUT_IN):
+            n = len(phrase.split())
+            if any(w in own for w in phrase.split() if w not in self.wake_phrase.split()):
+                continue
+            for i in range(len(said) - n + 1):
+                if " ".join(said[i:i + n]) == phrase and all(w.get("conf", 1) >= self.min_conf for w in words[i:i + n]):
+                    return "stop" if phrase in CUT_IN else phrase
+        return ""
+
     def set_of_the_moment(self, phrases: list[str]) -> None:
         """Sentences that only make sense now, like the menu items of the app in front
         ("quick export as png"): without them the grammar hears the nearest known sentence."""
@@ -100,7 +131,9 @@ class Voice:
 
     def _command(self):
         if self.command_grammar is None:
-            return self.Rec(self.model, RATE)
+            rec = self.Rec(self.model, RATE)
+            rec.SetWords(True)                # word end times: see _timed()
+            return rec
         rec = self.Rec(self.model, RATE, self._grammar_json(self.base + self.of_the_moment)
                        if self.of_the_moment else self.command_grammar)
         rec.SetWords(True)                    # per-word confidence: see weak()
@@ -130,7 +163,7 @@ class Voice:
         rec = self._command()
         audio = list(heard or [])
         for chunk in audio:
-            if rec.AcceptWaveform(chunk) and (text := self.heard_command(json.loads(rec.Result()))):
+            if rec.AcceptWaveform(chunk) and (text := self.heard_command(self._timed(rec.Result(), audio))):
                 return text, audio
         deadline = time.time() + (seconds or self.max_seconds)
         while time.time() < deadline:
@@ -139,9 +172,18 @@ class Voice:
             except queue.Empty:
                 continue
             audio.append(data)
-            if rec.AcceptWaveform(data) and (text := self.heard_command(json.loads(rec.Result()))):
+            if rec.AcceptWaveform(data) and (text := self.heard_command(self._timed(rec.Result(), audio))):
                 return text, audio
-        return self.heard_command(json.loads(rec.FinalResult())), audio
+        return self.heard_command(self._timed(rec.FinalResult(), audio)), audio
+
+    def _timed(self, raw: str, audio: list[bytes]) -> dict:
+        """The result, noting when you stopped talking (`ended`) and how long the recognizer then
+        waited for silence before it was sure you were done (`waited`), for main.py's timing."""
+        result = json.loads(raw)
+        if words := result.get("result"):
+            self.waited = max(0.0, len(audio) * BLOCK / RATE - words[-1]["end"])
+            self.ended = time.time() - self.waited - self.q.qsize() * BLOCK / RATE
+        return result
 
     def heard_command(self, result: dict | str) -> str:
         """A recognizer result -> the command, "" (nothing yet: silence or only the wake phrase),
