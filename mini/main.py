@@ -937,6 +937,7 @@ class Assistant:
                                [f"{s} {normalize(n)}" for n in self.shortcuts for s in ("run", "shortcut", "run shortcut")])
         if self.voice:
             self.voice.min_conf = self.cfg.get("wake", {}).get("min_confidence", 0.9)
+            self.voice.apple = self.cfg["listen"].get("free_speech") == "apple"
         wake_rec = self.voice.new_wake() if use_wake else None
         utterance: list[bytes] = []                   # audio since the wake recognizer's last result
         fed = 0                                       # blocks given to wake_rec since its last Reset()

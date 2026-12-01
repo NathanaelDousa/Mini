@@ -23,7 +23,7 @@ EDITABLE = {
                   "replies": [str]},
     "wake": {"phrase": str},
     "places": {"home": str, "work": str},
-    "listen": {"device": str, "more_seconds": int},
+    "listen": {"device": str, "more_seconds": int, "free_speech": ("vosk", "apple")},
     "clap": {"double": str, "triple": str},
     "features": {f: bool for f in FEATURES},
     "ai": {"providers": [PROVIDERS],

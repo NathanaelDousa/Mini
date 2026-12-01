@@ -30,3 +30,50 @@ def run(name: str, *args: str, timeout: float = 20):
     if isinstance(reply, dict) and reply.get("error"):
         raise RuntimeError(reply["error"])
     return reply
+
+
+TRANSCRIBE_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.mini-assistant.transcribe</string>
+  <key>CFBundleExecutable</key><string>MiniTranscribe</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>LSUIElement</key><true/>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Mini turns your questions into text, on this Mac only.</string>
+</dict></plist>"""
+
+
+def transcribe(audio: list[bytes], rate: int = 16000) -> str:
+    """Speech to text with Apple's on-device recognizer (ui/Transcribe.swift). It must run as an
+    app (macOS asks for Speech Recognition permission per app), so it's built into bin/ as one and
+    started with `open`. Raises RuntimeError with a sayable reason."""
+    import tempfile
+    import wave
+    app = ROOT / "bin" / "MiniTranscribe.app"
+    exe, source = app / "Contents/MacOS/MiniTranscribe", ROOT / "ui" / "Transcribe.swift"
+    if not exe.exists() or exe.stat().st_mtime < source.stat().st_mtime:
+        print("  (building the transcribe helper, once…)")
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        (app / "Contents/Info.plist").write_text(TRANSCRIBE_PLIST)
+        if subprocess.run(["xcrun", "swiftc", "-O", "-o", str(exe), str(source)], capture_output=True).returncode:
+            raise RuntimeError("the transcribe helper couldn't be built (needs: xcode-select --install)")
+        subprocess.run(["codesign", "--force", "--sign", "-", str(app)], capture_output=True)   # ad hoc: needed on Apple Silicon
+    with tempfile.TemporaryDirectory() as d:
+        wav, out = Path(d) / "heard.wav", Path(d) / "out.json"
+        with wave.open(str(wav), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            # Apple returns nothing when the recording ends in a long pause: cut the quiet tail.
+            import numpy as np
+            samples = np.frombuffer(b"".join(audio), dtype=np.int16)
+            loud = np.flatnonzero(np.abs(samples) > 1000)
+            w.writeframes(samples[:loud[-1] + rate // 2].tobytes() if len(loud) else samples.tobytes())
+        subprocess.run(["open", "-W", "-n", "--stdout", str(out), str(app), "--args", str(wav)], timeout=30)
+        try:
+            reply = json.loads(out.read_text())
+        except (OSError, ValueError):
+            raise RuntimeError("the transcribe helper didn't answer") from None
+    if reply.get("error"):
+        raise RuntimeError(reply["error"])
+    return reply["text"]

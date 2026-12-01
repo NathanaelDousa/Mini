@@ -14,11 +14,13 @@ from __future__ import annotations
 import json
 import re
 import queue
+import subprocess
 import time
 from pathlib import Path
 
 from rapidfuzz import fuzz
 
+from . import helpers
 from .commands import OPEN_ENDED, grammar_phrases, parse, snap
 
 RATE = 16000
@@ -46,6 +48,7 @@ class Voice:
     # How sure it must be of each word of a command. The grammar presses any speech into its own
     # words, but less surely: real commands score 1.0, questions forced into them 0.5-0.75.
     command_conf = 0.8
+    apple = False      # [listen] free_speech = "apple": questions are read by Apple's on-device recognizer
     def __init__(self, model_path: Path, wake_phrase: str, max_seconds: float, q: queue.Queue,
                  app_names: list[str], custom: dict[str, str], use_grammar: bool = True,
                  reminders: bool = True, projects: bool = True, wake: bool = True, extra: list[str] = ()):
@@ -182,7 +185,8 @@ class Voice:
 
     def finish_sentence(self, audio: list[bytes]) -> str:
         """Transcribe `audio` without a grammar and keep reading the mic while you're still
-        talking: the command grammar can stop at a short pause halfway a reminder message."""
+        talking: the command grammar can stop at a short pause halfway a reminder message.
+        Adds what it read to `audio`. With `apple` on, Apple's on-device recognizer has the last word."""
         rec = self.Rec(self.model, RATE)
         parts = []
         for chunk in audio:
@@ -194,10 +198,17 @@ class Voice:
                 data = bytes(self.q.get(timeout=0.5))
             except queue.Empty:
                 continue
+            audio.append(data)
             if rec.AcceptWaveform(data):
                 parts.append(json.loads(rec.Result())["text"])
         parts.append(json.loads(rec.FinalResult())["text"])
-        return " ".join(" ".join(parts).split())
+        text = " ".join(" ".join(parts).split())
+        if self.apple and text:              # Vosk found the end of the sentence; Apple reads it better
+            try:
+                return " ".join(re.sub(r"[^\w\s']", " ", helpers.transcribe(audio).lower()).split())
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+                print(f"  (Apple speech recognition: {e}; using Vosk)")
+        return text
 
     def drop_wake(self, text: str) -> str:
         """Free transcription may spell the wake phrase oddly ("hey many"): drop it if it's close."""

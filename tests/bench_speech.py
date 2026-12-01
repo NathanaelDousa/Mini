@@ -113,7 +113,7 @@ mini.main.time = mini.voice.time = type("T", (), {"time": staticmethod(CLOCK.tim
 
 
 class Bench:
-    def __init__(self, ai_mode: str):
+    def __init__(self, ai_mode: str, apple: bool = False):
         cfg = load_config()
         cfg["features"].update(http=False, ai=True)
         cfg["ai"]["mode"] = ai_mode
@@ -124,6 +124,7 @@ class Bench:
         a.voice = Voice(ROOT / listen["model_path"], a.wake_phrase, listen["max_seconds"], a.q,
                         a.apps.spoken_names(), a.phrases, True, True, True, True, [])
         a.voice.min_conf = cfg["wake"].get("min_confidence", 0.9)
+        a.voice.apple = apple
         a.mac.say_quick = lambda text: None
         a.say = lambda text: None
         self.handled, self.later = [], []
@@ -203,9 +204,10 @@ def main():
     ap.add_argument("--show", action="store_true", help="every sentence, not just misses")
     ap.add_argument("--mode", default="always", choices=("always", "fallback"), help="[ai] mode")
     ap.add_argument("--json", metavar="FILE", help="save every result")
+    ap.add_argument("--apple", action="store_true", help='free speech by Apple ([listen] free_speech = "apple")')
     args = ap.parse_args()
     voices = VOICES[:1] if args.quick else VOICES
-    b = Bench(args.mode)
+    b = Bench(args.mode, args.apple)
     ph = b.a.phrases
     wake = b.a.wake_phrase
     rows, t0 = [], time.time()

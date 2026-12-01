@@ -145,6 +145,12 @@ more_seconds = 5
 model_path = "models/vosk-model-small-en-us-0.15"
 # Restrict speech recognition to command words + your app names (much more accurate)
 use_grammar = true
+# Who reads questions and other free speech (commands always use the small Vosk model):
+#   "vosk"  = the same small model, nothing else needed
+#   "apple" = Apple's on-device recognizer: more accurate (85% -> 90%+ of words right in
+#             tests/bench), on this Mac only, nothing to download; macOS asks for Speech
+#             Recognition permission once. Needs Xcode tools (xcode-select --install).
+free_speech = "vosk"
 
 [welcome]
 # When you come home (Mac idle this long), the first double clap greets you.

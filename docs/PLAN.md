@@ -111,3 +111,18 @@ already sends the free text whenever the grammar is unsure. Worth retrying with 
 
 **One breath stays strict:** "hey mini, <question>" in one go is ignored unless it starts with
 "ask" (that rule stopped false wakes during calls). Questions work after the "Yes?".
+
+### 1d: a better recognizer for questions
+Measured so far (80 questions, 4 voices, M1):
+
+| | words right | time per question | download | RAM |
+|---|---|---|---|---|
+| Vosk small, free listening (before) | 85% | 0.5 s | none | already loaded |
+| Apple on-device (`[listen] free_speech = "apple"`) | 90% (more: it writes "2022" where the test expects "twenty twenty two") | 0.3 s | none | in a macOS service, not Mini |
+
+With Apple on, the whole bench: near-misses 32/32 (was 31), commands 80/80 and 79/80, questions
+80/80 reach the AI. It runs as a small app (`bin/MiniTranscribe.app`, built on first use) because
+macOS gives Speech Recognition permission per app; nothing stays loaded in Mini.
+Off by default (it asks for a permission); Settings → Listening switches it on.
+Not compared yet, because they need a download first (asked, not done): Vosk
+`vosk-model-en-us-0.22-lgraph` and Whisper tiny.en/base.en.
