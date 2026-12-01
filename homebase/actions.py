@@ -5,8 +5,11 @@ import hashlib
 import subprocess
 import sys
 import tempfile
+import threading
 import wave
 from pathlib import Path
+
+from . import helpers
 
 IS_MAC = sys.platform == "darwin"
 
@@ -111,6 +114,29 @@ class Mac:
     # ── apps ──
     def open_app(self, name: str) -> None:
         self._run("open", "-a", name)
+
+    def place_windows(self, screens: dict[str, int]) -> None:
+        """Move each app's window to its screen ({"Spotify": 2}) once it shows up. In the
+        background: a mode shouldn't wait for Photoshop to finish starting."""
+        if screens and self.dry_run:
+            print("  [dry-run] windows", screens)
+        elif screens:
+            threading.Thread(target=self._place, args=(screens,), daemon=True).start()
+
+    def _place(self, screens: dict[str, int]) -> None:
+        try:
+            reply = helpers.run("windows", "move", *[x for app, n in screens.items() for x in (app, str(n))], timeout=70)
+        except Exception as e:           # no permission, no Xcode tools...: the apps are open anyway
+            print(f"  (couldn't move windows: {e})")
+            return
+        if reply.get("skipped"):         # one display, a display that's gone, or an app that never opened
+            print(f"  (left where they opened: {', '.join(reply['skipped'])})")
+
+    def window_screens(self, apps: list[str]) -> dict:
+        """{"screens": 2, "apps": {"Spotify": 2}}: which display each open app is on now."""
+        if self.dry_run:
+            return {"screens": 1, "apps": {}}
+        return helpers.run("windows", "where", *apps, timeout=20)
 
     def quit_apps(self, names: list[str]) -> None:
         if names:

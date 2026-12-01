@@ -87,8 +87,8 @@ def check_commands(commands: dict, current: dict, is_app, is_shortcut=lambda nam
     for name, c in commands.items():
         if not isinstance(name, str) or not NAME.match(name):
             raise ValueError(f"mode {name!r}: use lowercase letters, numbers and spaces (max 30)")
-        if not isinstance(c, dict) or set(c) - {"say", "open", "phrases", "shortcuts"}:
-            raise ValueError(f"mode {name}: only say, open, shortcuts and phrases can be set here")
+        if not isinstance(c, dict) or set(c) - {"say", "open", "phrases", "shortcuts", "screens"}:
+            raise ValueError(f"mode {name}: only say, open, shortcuts, screens and phrases can be set here")
         mode = {"say": _text(c.get("say", ""), f"{name}.say")}
         for key in ("open", "phrases", "shortcuts"):
             items = c.get(key, [])
@@ -103,6 +103,12 @@ def check_commands(commands: dict, current: dict, is_app, is_shortcut=lambda nam
             raise ValueError(f"mode {name}: there's no shortcut called {unknown[0]!r}")
         if not mode["shortcuts"]:
             del mode["shortcuts"]
+        screens = c.get("screens", {})            # {"Spotify": 2}: which display an app's window goes to
+        if not isinstance(screens, dict) or any(a not in mode["open"] or type(n) is not int or not 1 <= n <= 6
+                                                for a, n in screens.items()):
+            raise ValueError(f"mode {name}: screens must be apps this mode opens, each on screen 1 to 6")
+        if screens:
+            mode["screens"] = screens
         if "run" in current.get(name, {}):
             mode["run"] = current[name]["run"]
         out[name] = mode

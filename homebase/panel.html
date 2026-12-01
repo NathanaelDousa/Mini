@@ -187,6 +187,7 @@
   .chip button { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; }
   .chip button:hover { background: var(--ink); color: #fff; }
   .chip svg { width: 12px; height: 12px; }
+  .chip select { font: inherit; font-size: 12px; color: var(--ink); background: transparent; border: 0; cursor: pointer; }
   .buttons { display: flex; align-items: center; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
   .ghost { padding: 12px 18px; border-radius: 999px; color: var(--amber); font-weight: 500; }
   .ghost:hover { background: var(--amber-bg); }
@@ -367,11 +368,12 @@
           <input id="mName" required pattern="[a-z][a-z0-9 ]{0,29}" placeholder="late night" title="lowercase letters, numbers and spaces"></label>
         <label class="field"><span>Also listen for (comma separated)</span><input id="mPhrases" placeholder="let's edit, edit time"></label>
         <label class="field"><span>{name} says</span><input id="mSayLine" placeholder="Editing suite online."></label>
-        <div class="field"><span>Opens these apps and runs these Shortcuts</span>
+        <div class="field"><span>Opens these apps (each on its screen: 1 is the main display, then left to right) and runs these Shortcuts</span>
           <div class="chips" id="mApps"></div>
           <div class="inline"><input id="mAppAdd" list="appList" placeholder="Type an app or shortcut name…" aria-label="Add an app or shortcut">
             <button type="button" class="soft" id="mAppAddBtn">Add</button></div>
           <datalist id="appList"></datalist>
+          <div class="inline"><button type="button" class="soft" id="mWhere">Remember which screen they're on now</button></div>
         </div>
         <p class="msg" id="mRun" hidden>This mode also runs a script. Change that in config.local.toml.</p>
         <div class="buttons"><button class="cta">Save mode</button><button type="button" class="ghost" id="mDelete">Delete mode</button>
@@ -711,12 +713,12 @@
   }
 
   // ── modes ──
-  let editing = null, apps = [], shorts = [];
+  let editing = null, apps = [], shorts = [], screens = {};
   function openMode(name) {
     if (!conf) { $("mMsg").textContent = "HOMEBASE isn't running, so modes can't be changed."; return; }
     const names = Object.keys(conf.commands);
     editing = name === "new" ? null : names.includes(name) ? name : names[0] ?? null;
-    const c = editing ? conf.commands[editing] : { say: "", open: [], phrases: [], shortcuts: [], run: false };
+    const c = editing ? conf.commands[editing] : { say: "", open: [], phrases: [], shortcuts: [], screens: {}, run: false };
     $("modeFormTitle").textContent = editing ? `${cap(editing)} mode` : "New mode";
     $("mName").value = editing || "";
     $("mPhrases").value = c.phrases.join(", ");
@@ -725,21 +727,37 @@
     $("mRun").hidden = !c.run;
     $("mDelete").hidden = !editing;
     $("mMsg").textContent = "";
-    apps = [...c.open]; shorts = [...(c.shortcuts || [])];
+    apps = [...c.open]; shorts = [...(c.shortcuts || [])]; screens = { ...(c.screens || {}) };
     $("appList").innerHTML = [...conf.options.apps, ...conf.options.shortcuts].map(a => `<option value="${esc(a)}">`).join("");
     chips(); sayHint();
     if (state) renderTiles(state);                      // highlight the mode being edited
   }
   function chips() {
     const chip = (label, key, name) =>
-      `<span class="chip">${label}<button type="button" data-rm="${key}" aria-label="Remove ${esc(name)}">${icon("x")}</button></span>`;
+      `<span class="chip">${label}${key[0] === "a" ? pick(name) : ""}<button type="button" data-rm="${key}" aria-label="Remove ${esc(name)}">${icon("x")}</button></span>`;
     $("mApps").innerHTML = [...apps.map((a, i) => chip(esc(a), `a${i}`, a)),
                             ...shorts.map((s, i) => chip(`<small>Shortcut</small>&nbsp;${esc(s)}`, `s${i}`, s))].join("") ||
       '<span class="msg">Nothing yet.</span>';
   }
+  // Which display an app's window goes to; "any screen" leaves it where macOS opens it.
+  const pick = a => `<select data-scr="${esc(a)}" aria-label="Screen for ${esc(a)}"><option value="">any screen</option>${
+    [1, 2, 3, 4, 5, 6].map(n => `<option value="${n}" ${screens[a] === n ? "selected" : ""}>screen ${n}</option>`).join("")}</select>`;
+  $("mApps").addEventListener("change", e => { const a = e.target.dataset.scr; if (a) e.target.value ? screens[a] = +e.target.value : delete screens[a]; });
+  $("mWhere").onclick = async () => {
+    const msg = $("mMsg"); msg.classList.remove("bad");
+    let res;
+    try { res = await fetch("/windows", { method: "POST", headers, body: JSON.stringify({ apps }) }); }
+    catch { msg.textContent = "HOMEBASE isn't running."; msg.classList.add("bad"); return; }
+    const r = await res.json();
+    if (!res.ok) { msg.textContent = r.error; msg.classList.add("bad"); return; }
+    Object.assign(screens, r.apps); chips();
+    const missing = apps.filter(a => !(a in r.apps));
+    msg.textContent = r.screens < 2 ? "Only one display is connected." :
+      `Got ${Object.keys(r.apps).length} of ${apps.length}.${missing.length ? ` Not open: ${missing.join(", ")}.` : ""} Save to keep it.`;
+  };
   const sayHint = () => $("modeSay").textContent = $("mName").value.trim().toLowerCase() || "…";
   $("mName").addEventListener("input", sayHint);
-  $("mApps").addEventListener("click", e => { const b = e.target.closest("[data-rm]"); if (b) { (b.dataset.rm[0] === "a" ? apps : shorts).splice(+b.dataset.rm.slice(1), 1); chips(); } });
+  $("mApps").addEventListener("click", e => { const b = e.target.closest("[data-rm]"); if (b) { const list = b.dataset.rm[0] === "a" ? apps : shorts; delete screens[list.splice(+b.dataset.rm.slice(1), 1)[0]]; chips(); } });
   function addApp() {
     const v = $("mAppAdd").value.trim();
     const same = a => a.toLowerCase() === v.toLowerCase();
@@ -751,7 +769,7 @@
   }
   $("mAppAddBtn").onclick = addApp;
   $("mAppAdd").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addApp(); } });
-  const plain = cmds => Object.fromEntries(Object.entries(cmds).map(([n, c]) => [n, { say: c.say, open: c.open, phrases: c.phrases, shortcuts: c.shortcuts || [] }]));
+  const plain = cmds => Object.fromEntries(Object.entries(cmds).map(([n, c]) => [n, { say: c.say, open: c.open, phrases: c.phrases, shortcuts: c.shortcuts || [], screens: c.screens || {} }]));
   $("modeForm").onsubmit = e => {
     e.preventDefault();
     const name = $("mName").value.trim().toLowerCase().replace(/\s+/g, " ");
@@ -759,6 +777,7 @@
     if (editing && editing !== name) delete cmds[editing];
     if (!editing && cmds[name]) { $("mMsg").textContent = `There's already a ${name} mode.`; $("mMsg").classList.add("bad"); return; }
     cmds[name] = { say: $("mSayLine").value.trim(), open: apps, shortcuts: shorts,
+                   screens: Object.fromEntries(Object.entries(screens).filter(([a]) => apps.includes(a))),
                    phrases: $("mPhrases").value.split(",").map(p => p.trim().toLowerCase()).filter(Boolean) };
     history.replaceState(null, "", `#modes/${encodeURIComponent(name)}`);
     save({ commands: cmds }, $("mMsg"));

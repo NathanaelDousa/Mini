@@ -183,13 +183,26 @@ class Assistant:
         return {
             "values": values,
             "commands": {n: {"say": m.get("say", ""), "open": m.get("open", []), "phrases": m.get("phrases", []),
-                             "shortcuts": m.get("shortcuts", []), "run": bool(m.get("run"))} for n, m in self.commands.items()},
+                             "shortcuts": m.get("shortcuts", []), "screens": m.get("screens", {}),
+                             "run": bool(m.get("run"))} for n, m in self.commands.items()},
             # For Ollama: is it running (no key needed).
             "keys": {p: ai.ollama_running() if p == "ollama" else bool(ai.api_key(p)) for p in settings.PROVIDERS},
             "options": {"apps": self.apps.apps, "shortcuts": self.shortcuts, "mics": mics(),
                         "piper": self.piper_model() is not None or (ROOT / "models/piper").exists(),
                         "kokoro": kokoro.installed(ROOT / "models/kokoro"), "kokoro_voices": kokoro.VOICES},
         }
+
+    def window_screens(self, names) -> dict:
+        """For the panel's "Use where they are now": {"screens": 2, "apps": {"Spotify": 2}},
+        keyed by the names the mode uses."""
+        if not isinstance(names, list) or len(names) > 20 or not all(isinstance(n, str) for n in names):
+            raise ValueError("apps: expected a list of app names")
+        real = {self.apps.resolve(n): n for n in names if self.apps.resolve(n)}
+        try:
+            reply = self.mac.window_screens(list(real))
+        except RuntimeError as e:
+            raise ValueError(str(e)) from None
+        return {"screens": reply["screens"], "apps": {real[a]: n for a, n in reply["apps"].items() if a in real}}
 
     def preview(self, tts: str, voice: str) -> None:
         """A sample line in another voice, for the panel's "Listen" button."""
@@ -315,10 +328,14 @@ class Assistant:
             c = self.commands[intent.target]
             if c.get("say"):
                 self.say(c["say"])
+            placed = {}                            # {"Adobe Photoshop 2026": 1}: its window goes to screen 1
             for name in c.get("open", []):
                 app = self.apps.resolve(name)
                 if app:
                     m.open_app(app)
+                    if name in c.get("screens", {}):
+                        placed[app] = c["screens"][name]
+            m.place_windows(placed)                # after opening: it waits for each window to appear
             for name in c.get("shortcuts", []):
                 if self.on("shortcuts"):
                     m.run_shortcut(name)

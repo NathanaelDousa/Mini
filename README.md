@@ -8,7 +8,7 @@ A tiny, offline, clap-and-voice home assistant for macOS. Clap twice, say a comm
 
 - **"open premiere pro"**, "launch photoshop", "start the editor": opens apps, fuzzy-matched, so "premier pro" works too
 - **"close photoshop"**
-- **"work mode"**, "edit mode", "chill mode": open a set of apps at once
+- **"work mode"**, "edit mode", "chill mode": open a set of apps at once, each on its own screen if you like
 - **"volume up / down"**, "mute", "unmute"
 - **"what time is it"**
 - **"remind me in twenty minutes to check the export"**, "remind me to call mom in an hour", "remind me at five thirty pm to post the short"
@@ -129,6 +129,8 @@ run = "open ~/Movies"                            # a Terminal command (runs as y
 ```
 
 Your commands win over built-in ones with the same phrase.
+
+**Put a mode's apps on their screens** (for more than one display): `screens = {"Adobe Photoshop 2026" = 1, "Spotify" = 2}` in the mode, using the same names as in `open`. Screen 1 is the main display (the one with the menu bar), then the others from left to right. HOMEBASE opens the apps, waits for each window (up to a minute), then moves it there, keeping its size (shrunk to fit). Easiest: in the panel's **Modes** tab, put the apps where you want them, click **Remember which screen they're on now**, then **Save mode**; or pick a screen per app. With one display, or a screen that's unplugged, the apps just open normally. Needs Accessibility permission, like menu control.
 
 More settings:
 

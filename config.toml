@@ -194,6 +194,8 @@ also_apple_reminders = false
 #   open   = apps to open (fuzzy-matched, like aliases)
 #   run    = a Terminal command to run (runs as you, so only put things here you trust)
 #   phrases = extra ways to say it
+#   screens = which display each app's window goes to, e.g. {"Adobe Photoshop 2026" = 1, "Spotify" = 2}
+#             (1 = main display, then left to right; names as in `open`; skipped with one display)
 # Your commands win over the built-in ones if a phrase is the same.
 [commands.work]
 say = "Work mode engaged."
