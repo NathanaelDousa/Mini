@@ -50,6 +50,25 @@ check("every fixed grammar phrase parses",
 check("snap: blended words -> closest phrase", snap("whats play", PH), "what's playing")
 check("snap: leaves reminders alone", snap("remind me in ten minutes", PH), "remind me in ten minutes")
 
+# Near-misses map to the command; questions with a command word in them don't.
+for text, want in [("turn the music off", ("music", "pause")), ("raise the volume", ("volume", "up")),
+                   ("what's the weather like outside", ("weather", "today")), ("music", ("open", "music")),
+                   ("what's the difference between rain and snow", ("open", "what s the difference between rain and snow")),
+                   ("what time is it in tokyo", ("open", "what time is it in tokyo")),
+                   ("what's the latest deepseek model", ("open", "what s the latest deepseek model"))]:
+    i = parse(text, PHRASES)
+    check(f"near-miss {text!r}", (i.action, i.target), want)
+
+# The grammar presses questions into its own words: a weak sentence is "[unk]", not a command.
+import types
+from mini.voice import Voice
+v = types.SimpleNamespace(wake_phrase="hey mini", custom=PHRASES, command_conf=0.8)
+w = lambda text, conf=1.0: {"text": text, "result": [{"word": x, "conf": conf} for x in text.split()]}
+for result, want in [(w("hey mini what's the [unk]"), True), (w("hey mini what time is it"), False),
+                     (w("hey mini how is the weather [unk]"), False), (w("hey mini remind me [unk]"), False),
+                     (w("next playing weather code", 0.65), True), ("what is the [unk]", True)]:
+    check(f"weak grammar sentence {result if isinstance(result, str) else result['text']!r}", Voice.weak(v, result), want)
+
 # ── reminders ──
 now = datetime(2026, 11, 30, 14, 0)
 for text, mins, msg in [

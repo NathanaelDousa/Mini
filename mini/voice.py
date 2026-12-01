@@ -19,7 +19,7 @@ from pathlib import Path
 
 from rapidfuzz import fuzz
 
-from .commands import grammar_phrases, parse, snap
+from .commands import OPEN_ENDED, grammar_phrases, parse, snap
 
 RATE = 16000
 BLOCK = 512          # 32 ms per block
@@ -43,6 +43,9 @@ class Voice:
     # in normal talk ("they mean", "hey, me neither") often score lower. Measured: 0.9 drops ~40% of
     # false wakes and no real ones. [wake] min_confidence changes it.
     min_conf = 0.9
+    # How sure it must be of each word of a command. The grammar presses any speech into its own
+    # words, but less surely: real commands score 1.0, questions forced into them 0.5-0.75.
+    command_conf = 0.8
     def __init__(self, model_path: Path, wake_phrase: str, max_seconds: float, q: queue.Queue,
                  app_names: list[str], custom: dict[str, str], use_grammar: bool = True,
                  reminders: bool = True, projects: bool = True, wake: bool = True, extra: list[str] = ()):
@@ -95,9 +98,10 @@ class Voice:
     def _command(self):
         if self.command_grammar is None:
             return self.Rec(self.model, RATE)
-        if self.of_the_moment:
-            return self.Rec(self.model, RATE, self._grammar_json(self.base + self.of_the_moment))
-        return self.Rec(self.model, RATE, self.command_grammar)
+        rec = self.Rec(self.model, RATE, self._grammar_json(self.base + self.of_the_moment)
+                       if self.of_the_moment else self.command_grammar)
+        rec.SetWords(True)                    # per-word confidence: see weak()
+        return rec
 
     def wake_start(self, result: dict) -> float | None:
         """When the wake phrase began (seconds since the recognizer's last reset), or None."""
@@ -123,7 +127,7 @@ class Voice:
         rec = self._command()
         audio = list(heard or [])
         for chunk in audio:
-            if rec.AcceptWaveform(chunk) and (text := self.heard_command(json.loads(rec.Result())["text"])):
+            if rec.AcceptWaveform(chunk) and (text := self.heard_command(json.loads(rec.Result()))):
                 return text, audio
         deadline = time.time() + (seconds or self.max_seconds)
         while time.time() < deadline:
@@ -132,26 +136,49 @@ class Voice:
             except queue.Empty:
                 continue
             audio.append(data)
-            if rec.AcceptWaveform(data) and (text := self.heard_command(json.loads(rec.Result())["text"])):
+            if rec.AcceptWaveform(data) and (text := self.heard_command(json.loads(rec.Result()))):
                 return text, audio
-        return self.heard_command(json.loads(rec.FinalResult())["text"]), audio
+        return self.heard_command(json.loads(rec.FinalResult())), audio
 
-    def heard_command(self, raw: str) -> str:
+    def heard_command(self, result: dict | str) -> str:
         """A recognizer result -> the command, "" (nothing yet: silence or only the wake phrase),
         or "[unk]" (you said something, but not a command Mini knows)."""
+        raw = result if isinstance(result, str) else result.get("text", "")
         if text := self.strip_wake(raw):
             if not self.grammar:              # free listening: take it as it is
                 return text
+            if self.weak(result):             # a question pressed into command words
+                return "[unk]"
             if not re.search(r"\b(and|then|also)\b", text):   # several commands: keep them all
                 text = snap(text, self.sentences())
             # The grammar forces any speech into its own words ("how tall is the eiffel tower" ->
-            # "how tool is the"). Only trust it if that's a sentence we know or a real command.
-            if text in self.grammar or text in self.of_the_moment or not parse(text, self.custom).fallback:
-                return text
-            return "[unk]"
+            # "how tool is the"). Only trust it if that's a sentence we know or a real command
+            # (or several: "what is the weather and close photoshop").
+            known = lambda p: p in self.grammar or p in self.of_the_moment or not parse(p, self.custom).fallback
+            parts = re.split(r"\s+(?:and then|and|then|also)\s+", text)
+            return text if known(text) or all(map(known, parts)) else "[unk]"
         i = f" {raw} ".find(f" {self.wake_phrase} ")
         rest = raw[i + len(self.wake_phrase):] if i >= 0 else raw
         return "[unk]" if "[unk]" in rest else ""
+
+    def weak(self, result: dict | str) -> bool:
+        """Is the grammar's sentence a guess? "what's the latest deepseek model" comes out as
+        "what's the [unk]", which snap() would turn into "what's the time". A command with unknown
+        words in it is only real if its known words are a command by themselves ("how is the
+        weather [unk]"), or if the unknown words are meant (open-ended: "remind me [unk]")."""
+        words = [] if isinstance(result, str) else result.get("result", [])
+        if not words:                         # no word details: only the text to go on
+            words = [{"word": w} for w in result.split()] if isinstance(result, str) else []
+        said, wake = [w["word"] for w in words], self.wake_phrase.split()
+        start = max((i + len(wake) for i in range(len(said)) if said[i:i + len(wake)] == wake), default=0)
+        words = words[start:]
+        text = " ".join(w["word"] for w in words)
+        if not words or text.startswith(OPEN_ENDED):
+            return False
+        if "[unk]" in text:
+            known = " ".join(text.replace("[unk]", " ").split())
+            return not known or parse(known, self.custom).fallback
+        return min(w.get("conf", 1) for w in words) < self.command_conf
 
     def finish_sentence(self, audio: list[bytes]) -> str:
         """Transcribe `audio` without a grammar and keep reading the mic while you're still

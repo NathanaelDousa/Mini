@@ -85,4 +85,29 @@ with the small Vosk model (~40 MB) cached by `actions/cache` and downloaded from
 alphacephei.com on a miss.
 
 ## Results
-(filled in as phases land)
+
+### Phase 1 bench (`tests/bench_speech.py`, 4 voices, AI mode "always")
+"breath" = "hey mini, <sentence>" in one go; "pause" = "hey mini" … "Yes?" … sentence.
+
+| | before | after |
+|---|---|---|
+| commands, one breath | 79/80 | 80/80 |
+| commands, after a pause | 78/80 | 78/80 |
+| near-misses ("turn the music off"), one breath | 28/32 | 31/32 |
+| near-misses, after a pause | 28/32 | 31/32 |
+| questions forced into a wrong command, one breath | 26/80 | 2/80 |
+| questions forced into a wrong command, after a pause | 22/80 | 0/80 |
+| questions reaching the AI after a pause, word accuracy | 70% | 85% |
+| background/call talk that did something | 0/48 | 0/48 |
+
+The bug: the grammar heard "what's the [unk]", `strip_wake` dropped the `[unk]`, and `snap`
+completed it to "what's the time". Now a grammar sentence with unknown words is only trusted if
+its known words are a command by themselves, and every word needs ≥0.8 confidence.
+
+**1c, measured and dropped:** sending the free transcription to the AI whenever it disagrees with a
+sure grammar sentence made commands after a pause fall from 78/80 to 58/80 ("pause the music" →
+"cause the music"): the small model's free listening is worse than the grammar at commands. 1b
+already sends the free text whenever the grammar is unsure. Worth retrying with the 1d recognizer.
+
+**One breath stays strict:** "hey mini, <question>" in one go is ignored unless it starts with
+"ask" (that rule stopped false wakes during calls). Questions work after the "Yes?".

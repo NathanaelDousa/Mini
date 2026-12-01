@@ -32,7 +32,7 @@ from rapidfuzz import fuzz, process
 from .actions import IS_MAC, Mac
 from .apps import AppIndex
 from .clap import ClapDetector
-from .commands import Intent, normalize, parse
+from .commands import OPEN_ENDED, Intent, normalize, parse
 from .reminders import ReminderStore, describe, parse_reminder
 from . import ai, kokoro, maps, menus, server, settings, weather
 from .exports import ExportWatcher, spoken_name
@@ -303,6 +303,10 @@ class Assistant:
                 return [text]
             out.append(p)
         return out
+
+    def is_command(self, text: str) -> bool:
+        """A command we know, or several ("what's the weather and close photoshop")?"""
+        return all(not parse(p, self.phrases).fallback for p in self.split_commands(text))
 
     def handle_unlocked(self, text: str) -> Intent:
         """For a command decided while already inside handle() (the AI's pick)."""
@@ -1096,9 +1100,9 @@ class Assistant:
                 print(f"  (free listening heard {free!r})")
                 if len(free.split()) >= 2:      # a real command the grammar missed, or a question for the AI
                     # Unknown words may still be a menu item ("export media") or a shortcut name.
-                    keep = self.on("ai") or self.on("menus") or self.shortcuts or not parse(free, self.phrases).fallback
+                    keep = self.on("ai") or self.on("menus") or self.shortcuts or self.is_command(free)
                     if commands_only:
-                        keep = not parse(free, self.phrases).fallback
+                        keep = self.is_command(free)
                     return free if keep else ""
                 audio = []           # one word or noise (often a scrap of the wake phrase): keep waiting
                 continue
@@ -1106,10 +1110,13 @@ class Assistant:
             # the command-only vocabulary to catch "...to call mom".
             action = parse(text, self.phrases).action if text else ""
             if action in FREE_TEXT and self.on(FEATURE[action]) and text not in self.voice.sentences():
-                free = self.voice.finish_sentence(audio)
-                print(f"  (free listening heard {free!r})")
-                start = free.find(text.split()[0])       # skip "hey mini" and anything before the command
-                text = free[start:] if start >= 0 else text
+                free = self.voice.drop_wake(self.voice.finish_sentence(audio)).split()
+                print(f"  (free listening heard {' '.join(free)!r})")
+                # The command's start ("set a timer for") + the free words after the part that sounds
+                # like it ("there's a timer for | five minutes"): skips "hey mini" and anything before.
+                head = max((s for s in OPEN_ENDED if text.startswith(s)), key=len, default=text)
+                k = max(range(len(free) + 1), key=lambda k: fuzz.ratio(" ".join(free[:k]), head))
+                text = " ".join([head, *free[k:]])
             return text
         return ""
 

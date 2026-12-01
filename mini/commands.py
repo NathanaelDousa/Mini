@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import cache
 
 from rapidfuzz import fuzz, process
 
@@ -69,10 +70,14 @@ def grammar_phrases(app_names: list[str], custom: list[str], reminders: bool = T
     return out
 
 
+# Commands whose words after the start can be anything (the grammar hears those as [unk]).
+OPEN_ENDED = tuple(FREE_STARTS + PROJECT_STARTS + NEAR_STARTS + MENU_STARTS + SHORTCUT_STARTS)
+
+
 def snap(heard: str, phrases: list[str], cutoff: float = 75) -> str:
     """The recognizer can blend sentences ("open photo start"); pick the closest allowed one.
     Free-text commands (reminders, projects) are left alone: their words aren't in the grammar."""
-    if not heard or not phrases or heard.startswith(tuple(FREE_STARTS + PROJECT_STARTS + NEAR_STARTS + MENU_STARTS + SHORTCUT_STARTS)):
+    if not heard or not phrases or heard.startswith(OPEN_ENDED):
         return heard
     best = process.extractOne(heard, phrases, scorer=fuzz.ratio, score_cutoff=cutoff)
     return best[0] if best else heard
@@ -90,13 +95,58 @@ def normalize(text: str) -> str:
     t = re.sub(r"[^\w\s]", " ", t)
     t = " ".join(t.split())
     t = re.sub(FILLER, "", t).strip()
-    return re.sub(r"\s*(please|for me|now)$", "", t).strip()
+    return re.sub(r"\s*\b(please|for me|now)$", "", t).strip()
+
+
+# Near-misses: "turn the music off", "is it going to rain". A sentence counts as a command if every
+# word in it is one that command's own phrases use (FIXED_PHRASES, plus MORE_WORDS), or a filler
+# word, and there are two or more of them. Questions have words no command knows ("what's the
+# latest deepseek model"), so they never match; closer guessing is the AI's job.
+FILLER_WORDS = set("the a an it is are my me please right now this that just to of for on in be "
+                   "going gonna will do does i you can could hey mini".split())
+MORE_WORDS = {("music", "pause"): "turn off", ("music", "next"): "play", ("volume", "up"): "turn raise increase",
+              ("volume", "down"): "turn lower decrease", ("weather", "today"): "outside forecast looking",
+              ("weather", "tomorrow"): "forecast going", ("time",): "current clock", ("disk",): "left free"}
+# Never guessed: these act on everything (goodnight) or only make sense said exactly.
+NOT_GUESSED = {"goodnight", "cancel", "yes", "talk", "hello", "menu", "open", "unknown"}
+
+
+@cache
+def _vocab() -> dict[tuple, set[str]]:
+    out: dict[tuple, set[str]] = {}
+    for p in FIXED_PHRASES:
+        i = _parse(p, {}, guard=False)
+        if i.action not in NOT_GUESSED:
+            key = (i.action, i.target) if i.target else (i.action,)
+            out.setdefault(key, set()).update(normalize(p).split())
+    for key, words in MORE_WORDS.items():
+        out[key] |= set(words.split())
+    return out
+
+
+def closest(t: str) -> Intent | None:
+    """The one command whose words explain all of `t` (normalized), or None."""
+    words = set(t.split()) - FILLER_WORDS
+    if len(words) < 2:                        # one word ("music") is an app name or a menu item
+        return None
+    fits = [key for key, vocab in _vocab().items() if words <= vocab]
+    return Intent(*fits[0]) if len(fits) == 1 else None
 
 
 def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
     """`custom` maps normalized phrases to the user's [commands] names; those win over built-ins."""
+    intent = _parse(text, custom or {})
+    return (intent.fallback and closest(intent.target)) or intent
+
+
+def only_words_of(t: str, key: tuple) -> bool:
+    """Weather and time are caught by one word ("rain", "time"), so check there's nothing more:
+    "what's the difference between rain and snow" is a question, not a forecast."""
+    return set(t.split()) <= _vocab()[key] | FILLER_WORDS
+
+
+def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
     t = normalize(text)
-    custom = custom or {}
     if not t:
         return Intent("unknown")
     if t in custom:
@@ -150,7 +200,9 @@ def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
     if m:
         return Intent("near", m.group(1))
     if re.search(r"\b(weather|rain|umbrella|how (cold|warm|hot) is it|temperature)\b", t):
-        return Intent("weather", "tomorrow" if "tomorrow" in t else "today")
+        day = "tomorrow" if "tomorrow" in t else "today"
+        if not guard or only_words_of(t, ("weather", day)) or re.search(r"\b(cold|warm|hot|temperature)\b", t):
+            return Intent("weather", day)
     if re.search(r"\b(disk space|storage|space left|free space|how much space)\b", t):
         return Intent("disk")
     # The name may be missing here: the speech grammar can't hear free words, so the
@@ -187,7 +239,7 @@ def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
         return Intent("volume", "up")
     if re.search(r"\b(volume down|quieter|turn it down)\b", t):
         return Intent("volume", "down")
-    if re.search(r"\btime\b", t):
+    if re.search(r"\btime\b", t) and (not guard or only_words_of(t, ("time",))):
         return Intent("time")
     if re.search(r"\b(go to sleep|sleep|screen off)\b", t):
         return Intent("sleep")
