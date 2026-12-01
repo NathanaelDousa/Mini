@@ -52,6 +52,7 @@ FEATURE = {"open": "apps", "close": "apps", "sleep": "screen",
            **{action: s.FEATURE for action, s in skills.BY_ACTION.items()}}
 # Conversation ("let's talk"): only a small rolling history is sent, so a turn costs a few
 # hundred tokens instead of the thousands of the full command/app/menu list.
+PTT_MAX_SECONDS = 20          # push to talk: the longest one command can be
 TALK_KEEP = 6            # messages kept word for word (three back-and-forths)
 TALK_CHARS = 1200        # ...and at most this many characters of them
 TALK_SUMMARY = 300       # older questions folded into one line of at most this many characters
@@ -85,6 +86,8 @@ class Assistant:
         self.mac = Mac(a["voice"], dry, a.get("rate", 0), self.piper_model(), None if dry else self.kokoro_voice())
         self.apps = AppIndex.from_system(cfg.get("aliases", {}))
         self.commands = cfg.get("commands", {})
+        self.corrections = {normalize(k): v for k, v in cfg.get("corrections", {}).items()}
+        self.ptt = threading.Event()             # the push-to-talk shortcut is held down
         # "work", "work mode" and any extra phrases all trigger [commands.work]
         self.phrases = {normalize(p): name for name, c in self.commands.items()
                         for p in [name, f"{name} mode", *c.get("phrases", [])]}
@@ -205,6 +208,10 @@ class Assistant:
         Measured on Mini's real echo (tests/bench_cut_in.py): 44 of 45 heard, no false stops."""
         rec = self.voice.new_cut_in()
         while not done.is_set():
+            if self.ptt.is_set():                     # push to talk while Mini talks: stop, listen
+                self.cut_in = "ptt"
+                self.mac.hush.set()
+                return
             try:
                 block = bytes(self.q.get(timeout=0.05))
             except queue.Empty:
@@ -261,6 +268,8 @@ class Assistant:
             "recent": list(self.recent),
             "usage": self.usage(),
             "latency": list(self.latency),
+            "corrections": self.corrections,
+            "push_to_talk": self.cfg["listen"].get("push_to_talk", "option+m") if self.voice else "",
         }
 
     def settings(self) -> dict:
@@ -332,6 +341,30 @@ class Assistant:
             os.execv(sys.executable, [sys.executable, "-u", "-m", "mini", *sys.argv[1:]])
         threading.Timer(0.5, again).start()
 
+    def correct(self, heard: str, meant: str) -> dict:
+        """Remember (or with meant="", forget) that when Mini hears `heard`, you mean `meant`.
+        Whole sentences only: "open photos" -> "open photoshop" leaves "close photos" alone."""
+        heard, meant = normalize(str(heard))[:200], " ".join(str(meant).split())[:200]
+        if not heard:
+            raise ValueError("what Mini heard is empty")
+        if meant and normalize(meant) == heard:
+            raise ValueError("that's the same as what Mini heard")
+        fixes = dict(self.corrections)
+        if meant:
+            fixes[heard] = meant
+        else:
+            fixes.pop(heard, None)
+        settings.save_local(ROOT / "config.local.toml", {"corrections": fixes})
+        self.corrections = fixes
+        return fixes
+
+    def set_ptt(self, down: bool) -> None:
+        """Push to talk (the menu bar shortcut): held down = listening for one command."""
+        if down:
+            self.ptt.set()
+        else:
+            self.ptt.clear()
+
     def set_paused(self, paused: bool) -> None:
         self.paused = paused
         print("⏸  microphone off" if paused else "▶️  microphone on")
@@ -354,6 +387,9 @@ class Assistant:
     # ── what happens on a command ──
     def handle(self, text: str) -> Intent:
         with self.handle_lock:      # voice, typing and HTTP commands can arrive at the same time
+            if fixed := self.corrections.get(normalize(text)):   # a mishearing you fixed in the panel
+                print(f"  (fixed: {text!r} -> {fixed!r})")
+                text = fixed
             intent = None
             for part in self.split_commands(text):   # "what's the weather and close photoshop"
                 intent = self._handle(part)
@@ -1129,14 +1165,24 @@ class Assistant:
         print(f"{name} is ready.  {wake}👏👏 = {actions['double'] or 'off'}   "
               f"👏👏👏 = {actions['triple'] or 'off'}   (Ctrl+C to stop)")
         while True:
-            if self.paused:                    # mic closed: macOS's orange mic dot goes away too
-                time.sleep(0.3)
+            if self.paused and not self.ptt.is_set():   # mic closed: macOS's orange mic dot goes away too
+                time.sleep(0.1)
                 continue
             with sd.InputStream(samplerate=RATE, blocksize=BLOCK, channels=1, dtype="int16",
                                 callback=callback, device=self.mic()):
                 self.live.update(listening=True, mic=self.mic_name)
-                while not self.paused:
+                while not self.paused or self.ptt.is_set():
                     block = q.get()
+                    if self.ptt.is_set():               # push to talk: works in a call and when paused too
+                        self.safely(self.push_to_talk, [bytes(block)])
+                        self.last_active = time.time()
+                        with q.mutex:
+                            q.queue.clear()
+                        if wake_rec:
+                            wake_rec.Reset()
+                            utterance, fed = [], 0
+                        det.reset()
+                        continue
                     event = det.feed(block[:, 0])
                     self.watch(block, det)
                     action = actions.get(event)
@@ -1261,6 +1307,29 @@ class Assistant:
             return self.handle_and_follow_up(text)
         self.say(self.cfg["assistant"]["not_understood"])
 
+    def push_to_talk(self, audio: list[bytes]) -> None:
+        """While the shortcut is held, record; on release, it's one command (no wake word)."""
+        print("🎙  push to talk")
+        self.live["state"] = "listening"
+        if self.mac.kokoro:
+            self.mac.kokoro.warm()
+        end = time.time() + PTT_MAX_SECONDS          # a release that never arrived: stop anyway
+        while self.ptt.is_set() and time.time() < end:
+            try:
+                audio.append(bytes(self.q.get(timeout=0.1)))
+            except queue.Empty:
+                pass
+        self.ptt.clear()
+        for _ in range(8):                           # ~0.25 s more: keys are often let go mid-word
+            try:
+                audio.append(bytes(self.q.get(timeout=0.1)))
+            except queue.Empty:
+                break
+        self.voice.set_of_the_moment(self.menu_sentences())
+        if text := self.hear(audio, 0.05):           # it's all recorded: don't wait for more
+            return self.handle_and_follow_up(text)
+        print("  (push to talk: nothing heard)")
+
     def handle_and_follow_up(self, text: str) -> None:
         """Run the command; if the AI asked something back, listen for the answer (no wake word
         needed), at most twice in a row. In a conversation, keep listening until silence or "thanks".
@@ -1273,6 +1342,8 @@ class Assistant:
             self.cut_in = ""
             self.handle(text)
             self.report_timing(text)
+            if self.cut_in == "ptt":             # the push-to-talk shortcut over Mini
+                return self.push_to_talk([])
             if self.cut_in == "stop":            # you said "stop" over Mini: that's it
                 self.ai_question = self.pending_confirm = self.menu_choice = None
                 return
@@ -1288,7 +1359,7 @@ class Assistant:
             elif not self.ai_question or self.ai_question is before or turn >= 2:   # no new question
                 self.ai_question = None
                 more = self.cfg["listen"].get("more_seconds", 5)
-                if not more:
+                if not more or self.paused:          # paused: the mic was only open for push to talk
                     return
                 with self.q.mutex:
                     self.q.queue.clear()

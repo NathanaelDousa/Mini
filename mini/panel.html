@@ -113,6 +113,21 @@
   .state.ai { background: var(--soft); color: #5B544C; }
   .time { text-align: right; font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
   .empty-note { background: var(--card); border-radius: 18px; padding: 22px; color: var(--muted); }
+  .item .acts { display: flex; align-items: center; gap: 6px; }
+  .fix { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+  .fix:hover, .fix:focus-visible { background: var(--soft); color: var(--ink); }
+  .fix svg { width: 16px; height: 16px; }
+  form.item.fixing { grid-template-columns: 40px minmax(0, 1fr); }
+  .fixing input { font: inherit; color: var(--ink); background: var(--page); border: 0; border-radius: 12px; padding: 9px 12px;
+                  width: 100%; margin-top: 4px; }
+  .fixing input:focus { outline: 2px solid var(--ink); }
+  .fixing .buttons { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; }
+  .fixing .cta { padding: 9px 18px; font-size: 14px; }
+  .fixing .white { padding: 9px 16px; background: var(--soft); }
+  .fixes { margin: 6px 4px 4px; font-size: 13.5px; color: var(--muted); }
+  .fixes summary { cursor: pointer; padding: 6px 0; }
+  .fixes li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0; }
+  .fixes ul { list-style: none; margin: 0; padding: 0; }
 
   /* tiles */
   /* minmax(0, …) columns + min-width: 0 items: long text truncates instead of widening the page */
@@ -267,7 +282,7 @@
     nav { grid-row: 2; grid-column: 1 / -1; overflow-x: auto; justify-self: stretch; }
     .hello { flex-direction: column; align-items: flex-start; margin-top: 26px; }
     .row, .cards { grid-template-columns: minmax(0, 1fr); }
-    .item { grid-template-columns: 40px minmax(0, 1fr) auto; } .item .state { display: none; }
+    .item { grid-template-columns: 40px minmax(0, 1fr) auto auto; } .item .state { display: none; }
     .item b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
     .big { font-size: 36px; }
     .chart { height: 130px; } .bars { height: 110px; gap: 1px; }
@@ -586,7 +601,10 @@
     return r.action === "lock" ? "Screen locked" : "Done";
   }
 
+  // Fixing what Mini heard: one row at a time becomes an editor (re-renders wait until it's done).
+  let fixing = null;
   function renderActivity(s, el = $("items"), limit = 6) {
+    if (fixing) return;
     // Pair each thing heard with what Mini said back.
     const rows = [];
     for (const r of s.recent) {
@@ -602,8 +620,51 @@
       const [cls, label] = failed ? ["warn", "Not understood"] : r.action === "ai" ? ["ai", "Asked AI"] : ["", "Done"];
       return `<div class="item"><span class="ic">${icon(ICONS[r.action] || "cmd")}</span>
         <div><b>${esc(cap(r.heard))}</b><span class="sub">${esc(r.said || done(r))}</span></div>
-        <span class="state ${cls}">${label}</span><span class="time">${clock(r.t)}</span></div>`;
-    }).join(""));
+        <span class="acts"><span class="state ${cls}">${label}</span>
+          <button class="fix" data-fix="${esc(r.heard)}" title="Not what you said? Fix it" aria-label="Fix “${esc(r.heard)}”">${icon("edit")}</button></span>
+        <span class="time">${clock(r.t)}</span></div>`;
+    }).join("") + fixesList(s.corrections));
+  }
+
+  function fixesList(fixes) {
+    const all = Object.entries(fixes || {});
+    if (!all.length) return "";
+    return `<details class="fixes"><summary>${all.length} fix${all.length === 1 ? "" : "es"} Mini remembers</summary><ul>` +
+      all.map(([heard, meant]) => `<li><span>“${esc(heard)}” → “${esc(meant)}”</span>
+        <button class="ghost" data-forget="${esc(heard)}" aria-label="Forget the fix for “${esc(heard)}”">Forget</button></li>`).join("") +
+      "</ul></details>";
+  }
+
+  function openFix(button) {
+    const heard = button.dataset.fix, row = button.closest(".item");
+    fixing = heard;
+    const form = document.createElement("form");
+    form.className = "item fixing";
+    form.innerHTML = `<span class="ic">${icon("edit")}</span>
+      <div><label class="sub" for="fixText">Mini heard “${esc(heard)}”. What did you say?</label>
+        <input id="fixText" autocomplete="off" spellcheck="false" maxlength="200"></div>
+      <div class="buttons"><button class="cta" value="remember">Run and remember</button>
+        <button class="white" value="once">Just run it</button>
+        <button type="button" class="ghost" value="cancel">Cancel</button></div>`;
+    form.querySelector("input").value = heard;
+    row.replaceWith(form);
+    const input = form.querySelector("input");
+    input.focus();
+    input.select();
+    const close = () => { fixing = null; refresh(); };
+    form.querySelector('[value="cancel"]').onclick = close;
+    form.onkeydown = e => { if (e.key === "Escape") close(); };
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const meant = input.value.trim();
+      if (!meant) return input.focus();
+      if (e.submitter?.value === "remember" && meant.toLowerCase() !== heard.toLowerCase()) {
+        const r = await fetch("/corrections", { method: "POST", headers, body: JSON.stringify({ heard, meant }) });
+        if (!r.ok) { alert((await r.json()).error || "Couldn't save that fix."); return; }
+      }
+      fixing = null;
+      run(meant);
+    };
   }
 
   function renderTiles(s) {
@@ -685,6 +746,9 @@
 
   // events
   document.addEventListener("click", e => {
+    const f = e.target.closest("[data-fix], [data-forget]");
+    if (f?.dataset.fix !== undefined) return openFix(f);
+    if (f) return post("/corrections", { heard: f.dataset.forget, meant: "" });
     const b = e.target.closest("[data-do], [data-run], [data-open-command]");
     if (!b) return;
     if (b.dataset.do) run(b.dataset.do);

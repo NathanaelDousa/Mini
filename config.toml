@@ -156,6 +156,9 @@ more_seconds = 5
 # While Mini talks, say "stop" (it goes quiet) or "hey mini" (it stops and listens). Very loud
 # speakers can drown you out; turn it off if Mini ever stops itself.
 cut_in = true
+# Hold this shortcut (in the menu bar app), talk, let go: one command, no wake word. Works with
+# music on, in a call and with the microphone paused. Like "option+m", "control+option+space"; "" = off.
+push_to_talk = "option+m"
 model_path = "models/vosk-model-small-en-us-0.15"
 # Restrict speech recognition to command words + your app names (much more accurate)
 use_grammar = true

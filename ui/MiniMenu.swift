@@ -3,12 +3,39 @@
 // Built by ./install.sh (choose the UI) with: xcrun swiftc -O ui/MiniMenu.swift
 
 import AppKit
+import Carbon
 
 let env = ProcessInfo.processInfo.environment
 let base = URL(string: env["MINI_URL"] ?? "http://127.0.0.1:8765")!
 let token = env["MINI_TOKEN"] ?? ""
 // Written into Info.plist by install.sh, so "Start Mini" knows where run.sh is.
 let miniDir = Bundle.main.object(forInfoDictionaryKey: "MiniDir") as? String ?? ""
+
+// Push to talk: a shortcut like "option+m" -> (key code, Carbon modifiers, "⌥M"). Carbon hot keys
+// report both press and release and need no permission (unlike watching every key press).
+func parseShortcut(_ text: String) -> (UInt32, UInt32, String)? {
+    let keys: [String: Int] = [
+        "a": kVK_ANSI_A, "b": kVK_ANSI_B, "c": kVK_ANSI_C, "d": kVK_ANSI_D, "e": kVK_ANSI_E, "f": kVK_ANSI_F,
+        "g": kVK_ANSI_G, "h": kVK_ANSI_H, "i": kVK_ANSI_I, "j": kVK_ANSI_J, "k": kVK_ANSI_K, "l": kVK_ANSI_L,
+        "m": kVK_ANSI_M, "n": kVK_ANSI_N, "o": kVK_ANSI_O, "p": kVK_ANSI_P, "q": kVK_ANSI_Q, "r": kVK_ANSI_R,
+        "s": kVK_ANSI_S, "t": kVK_ANSI_T, "u": kVK_ANSI_U, "v": kVK_ANSI_V, "w": kVK_ANSI_W, "x": kVK_ANSI_X,
+        "y": kVK_ANSI_Y, "z": kVK_ANSI_Z, "0": kVK_ANSI_0, "1": kVK_ANSI_1, "2": kVK_ANSI_2, "3": kVK_ANSI_3,
+        "4": kVK_ANSI_4, "5": kVK_ANSI_5, "6": kVK_ANSI_6, "7": kVK_ANSI_7, "8": kVK_ANSI_8, "9": kVK_ANSI_9,
+        "space": kVK_Space, "return": kVK_Return, "tab": kVK_Tab,
+        "f1": kVK_F1, "f2": kVK_F2, "f3": kVK_F3, "f4": kVK_F4, "f5": kVK_F5, "f6": kVK_F6,
+        "f7": kVK_F7, "f8": kVK_F8, "f9": kVK_F9, "f10": kVK_F10, "f11": kVK_F11, "f12": kVK_F12]
+    let mods: [String: (Int, String)] = [
+        "control": (controlKey, "⌃"), "ctrl": (controlKey, "⌃"), "option": (optionKey, "⌥"), "opt": (optionKey, "⌥"),
+        "alt": (optionKey, "⌥"), "shift": (shiftKey, "⇧"), "command": (cmdKey, "⌘"), "cmd": (cmdKey, "⌘")]
+    var parts = text.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+    guard let last = parts.popLast(), let code = keys[last] else { return nil }
+    var flags = 0, shown = ""
+    for name in ["control", "ctrl", "option", "opt", "alt", "shift", "command", "cmd"] where parts.contains(name) {
+        if flags & mods[name]!.0 == 0 { flags |= mods[name]!.0; shown += mods[name]!.1 }
+    }
+    guard parts.allSatisfy({ mods[$0] != nil }), flags != 0 || last.hasPrefix("f") else { return nil }
+    return (UInt32(code), UInt32(flags), shown + (last.count == 1 ? last.uppercased() : last.capitalized))
+}
 
 final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -17,6 +44,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var timer: Timer?
     var live: Timer?
     var state = ""                      // "listening" (talk now, no wake word), "talking" or ""
+    var hotKey: EventHotKeyRef?
+    var shortcut = ""                   // the push-to-talk setting we registered ("option+m")
+    var shortcutNote = ""               // for the menu: "Hold ⌥M to talk" or what went wrong
 
     func applicationDidFinishLaunching(_ note: Notification) {
         menu.delegate = self
@@ -24,6 +54,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refresh() }
         timer?.tolerance = 2            // lets macOS bundle wake-ups: saves energy
+        var events = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                      EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, me in
+            let app = Unmanaged<MenuApp>.fromOpaque(me!).takeUnretainedValue()
+            app.request("listen", body: ["down": GetEventKind(event) == UInt32(kEventHotKeyPressed)])
+            return noErr
+        }, 2, &events, Unmanaged.passUnretained(self).toOpaque(), nil)
         // What Mini is doing right now (a tiny reply), so the icon shows when you can just talk.
         live = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.refreshState() }
         live?.tolerance = 0.2
@@ -50,7 +87,24 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         request("status") { [weak self] json in
             self?.status = json
             self?.updateIcon()
+            if let s = json?["push_to_talk"] as? String { self?.setShortcut(s) }
         }
+    }
+
+    func setShortcut(_ text: String) {
+        guard text != shortcut else { return }
+        if let h = hotKey { UnregisterEventHotKey(h) }
+        hotKey = nil
+        shortcut = text
+        shortcutNote = ""
+        guard !text.isEmpty else { return }
+        guard let (code, flags, shown) = parseShortcut(text) else {
+            shortcutNote = "Push to talk: can't read “\(text)”"
+            return
+        }
+        let id = EventHotKeyID(signature: OSType(0x4D494E49), id: 1)     // "MINI"
+        let ok = RegisterEventHotKey(code, flags, id, GetApplicationEventTarget(), 0, &hotKey) == noErr
+        shortcutNote = ok ? "Hold \(shown) to talk" : "Push to talk: \(shown) is taken by another app"
     }
 
     func refreshState() {
@@ -100,6 +154,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if listening || paused {
             add(paused ? "Turn microphone on" : "Pause microphone", #selector(togglePause), key: "p")
         }
+        if !shortcutNote.isEmpty { add(shortcutNote, nil) }
         menu.addItem(.separator())
 
         let modes = NSMenu()

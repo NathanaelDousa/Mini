@@ -1027,5 +1027,43 @@ st.report_timing("what is the capital of france")
 e = st.latency[-1]
 check("timing: where the time went", (e["total"], e["silence"], e["reading"], e["ai"], e["mini"]), (1.9, 0.5, 0.2, 0.8, 0.4))
 
+# ── fixing what Mini heard (panel) ──
+fx = Assistant(load_config(), dry_run=True)
+saved = []
+real_save = settings.save_local
+settings.save_local = lambda path, changes: saved.append(changes)      # never the real config.local.toml
+fx.correct("And Spotify", "open spotify")
+check("fix: saved whole, as heard -> meant", saved[-1], {"corrections": {**fx.corrections}})
+check("fix: what was misheard now does what you meant", fx.handle("and spotify").action, "open")
+check("fix: only that sentence", fx.handle("open spotify").target, "spotify")
+fx.correct("and spotify", "")
+check("fix: forgotten", "and spotify" in fx.corrections, False)
+for heard, meant in [("", "open spotify"), ("open spotify", "Open Spotify")]:
+    try:
+        fx.correct(heard, meant)
+        check(f"fix refuses {heard!r} -> {meant!r}", "accepted", "refused")
+    except ValueError:
+        check(f"fix refuses {heard!r} -> {meant!r}", "refused", "refused")
+settings.save_local = real_save
+base = {"corrections": {"a": "b", "c": "d"}}
+settings.merge(base, {"corrections": {"a": "b"}})
+check("fix: a forgotten fix stays forgotten (replaced whole)", base, {"corrections": {"a": "b"}})
+
+# ── push to talk ──
+import queue
+pt = Assistant(load_config(), dry_run=True)
+pt.q = queue.Queue()
+for _ in range(5):
+    pt.q.put(np.zeros((BLOCK, 1), np.int16))
+pt.voice = SimpleNamespace(set_of_the_moment=lambda phrases: None)
+got_audio, ran = [], []
+pt.hear = lambda audio, seconds=0, commands_only=False: got_audio.append(len(audio)) or "what time is it"
+pt.handle_and_follow_up = lambda text: ran.append(text)
+pt.set_ptt(True)
+threading.Timer(0.3, pt.set_ptt, [False]).start()
+pt.push_to_talk([b"first"])
+check("push to talk: records while held, then runs it once", (got_audio[0] >= 6, ran, pt.ptt.is_set()),
+      (True, ["what time is it"], False))
+
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)

@@ -9,6 +9,8 @@
   POST /reminders/delete {"id": "..."}   POST /key {"provider": "deepseek", "key": "..."}
   POST /windows {"apps": ["Spotify"]} -> {"screens": 2, "apps": {"Spotify": 2}}: which display each is on
   POST /preview {"tts": "piper" | "kokoro", "voice": "af_heart"}  -> says a sample line in that voice
+  POST /corrections {"heard": "and spotify", "meant": "open spotify"}  ("meant": "" forgets it)
+  POST /listen {"down": true | false}    push to talk: listening while the shortcut is held
   POST /suggest {"q": "damrak 1", "near": "..."}  -> ["Damrak 1, Amsterdam, Netherlands", …] (Apple Maps)
   GET  /commands  everything you can say, per feature (the panel's Commands page)
   GET  /health    [{"name": "Microphone", "ok": true, "detail": "...", "fix": "...", "open": "..."}, ...]
@@ -93,7 +95,7 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
                 self.reply(404, {"error": "not found"})
 
         def do_POST(self):
-            if self.path not in ("/do", "/pause", "/settings", "/reminders/delete", "/key", "/preview", "/suggest", "/windows", "/open"):
+            if self.path not in ("/do", "/pause", "/settings", "/reminders/delete", "/key", "/preview", "/suggest", "/windows", "/open", "/corrections", "/listen"):
                 return self.reply(404, {"error": "unknown address"})
             # A browser page can't send JSON to another site without a CORS preflight, which we
             # never answer, so a website can't fire commands through your browser.
@@ -113,12 +115,17 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
             if self.path == "/pause":
                 app.set_paused(bool(body.get("paused")))
                 return self.reply(200, {"paused": bool(body.get("paused"))})
+            if self.path == "/listen":              # push to talk: {"down": true}, then {"down": false}
+                app.set_ptt(bool(body.get("down")))
+                return self.reply(200, {"down": bool(body.get("down"))})
             if self.path == "/reminders/delete":
                 return self.reply(200, {"deleted": app.reminders.remove(str(body.get("id", "")))})
             try:                                    # errors here are messages for the panel
                 if self.path == "/settings":
                     app.save_settings(body)
                     return self.reply(200, {"saved": True, "restarting": True})
+                if self.path == "/corrections":
+                    return self.reply(200, {"corrections": app.correct(body.get("heard", ""), body.get("meant", ""))})
                 if self.path == "/suggest":
                     return self.reply(200, {"suggestions": app.suggest_places(str(body.get("q", "")), str(body.get("near", "")))})
                 if self.path == "/preview":

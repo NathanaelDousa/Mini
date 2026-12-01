@@ -118,9 +118,10 @@ def check_commands(commands: dict, current: dict, is_app, is_shortcut=lambda nam
 
 
 def merge(base: dict, extra: dict) -> None:
-    """Deep-merge settings. `commands` is replaced whole, so a mode deleted in the panel stays deleted."""
+    """Deep-merge settings. `commands` and `corrections` are replaced whole, so a mode or fix
+    deleted in the panel stays deleted."""
     for k, v in extra.items():
-        if isinstance(v, dict) and isinstance(base.get(k), dict) and k != "commands":
+        if isinstance(v, dict) and isinstance(base.get(k), dict) and k not in ("commands", "corrections"):
             merge(base[k], v)
         else:
             base[k] = v
