@@ -105,6 +105,7 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
             self.send_response(code)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-cache")   # an updated panel shows on the next load
             self.end_headers()
             self.wfile.write(data)
 

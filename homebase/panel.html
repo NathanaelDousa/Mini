@@ -173,6 +173,11 @@
   .field input, .field select, .inline input, .inline select { font: inherit; color: var(--ink); background: var(--page); border: 0;
       border-radius: 14px; padding: 11px 14px; width: 100%; min-width: 0; }
   .field input:focus, .field select:focus, .inline input:focus, .inline select:focus { outline: 2px solid var(--ink); }
+  .field select, .inline select { appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 40px; text-overflow: ellipsis;
+      background: var(--page) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%2316130F' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 16px center; }
+  .field select:hover, .inline select:hover { background-color: var(--soft); }
+  .inline select { width: auto; flex: none; }
+  .field[hidden] { display: none; }
   .inline { display: flex; gap: 8px; align-items: center; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
   .chip { display: inline-flex; align-items: center; gap: 4px; background: var(--soft); border-radius: 999px; padding: 5px 6px 5px 12px; font-size: 13px; }
@@ -198,13 +203,15 @@
   .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; }
   .switch input:checked { background: var(--green); }
   .switch input:checked::after { transform: translateX(18px); }
-  .switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+  .switches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 32px; }
+  .switches .switch:nth-child(-n+3) { border-top: 0; }
   .settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .settings .wide { grid-column: 1 / -1; }
   .provider { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; background: var(--well);
               border-radius: 18px; padding: 14px 16px; margin-bottom: 8px; }
   .provider .who b { font-weight: 500; font-size: 16px; } .provider .who small { display: block; color: var(--muted); font-size: 12.5px; }
   .provider .grid2 { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; }
+  #sProviders.dim { opacity: .45; }
   .provider.off { opacity: .55; } .provider.off .grid2 { display: none; }
   .order { display: flex; gap: 4px; }
   .order button { width: 34px; height: 34px; border-radius: 50%; background: var(--card); display: grid; place-items: center; }
@@ -214,6 +221,7 @@
   .savebar { position: sticky; bottom: 14px; margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 14px;
              background: var(--ink); color: #fff; border-radius: 999px; padding: 10px 10px 10px 24px; box-shadow: 0 14px 40px rgba(22,19,15,.25); }
   .savebar .cta { background: #fff; color: var(--ink); padding: 11px 24px; }
+  .savebar .cta:disabled { opacity: .35; cursor: default; }
   .restarting { position: fixed; inset: 0; background: rgba(241,238,235,.86); backdrop-filter: blur(6px); display: grid; place-items: center;
                 font-size: 22px; letter-spacing: -0.02em; z-index: 10; }
   .restarting[hidden] { display: none; }
@@ -237,6 +245,7 @@
     .white { padding: 12px 12px; font-size: 13px; } .white svg { display: none; } .white.round svg { display: block; }
     .view-head { flex-direction: column; align-items: flex-start; margin-top: 26px; }
     .settings, .switches { grid-template-columns: minmax(0, 1fr); }
+    .switches .switch:nth-child(-n+3) { border-top: 1px solid var(--soft); } .switches .switch:first-child { border-top: 0; }
     .provider .grid2 { grid-template-columns: minmax(0, 1fr); }
     .savebar { border-radius: 22px; }
   }
@@ -376,8 +385,8 @@
         <section class="card">
           <h2>Voice</h2><p class="note">How HOMEBASE sounds.</p>
           <div class="field"><span>Engine</span><div class="seg" role="group" aria-label="Voice engine" id="sTts">
-            <button type="button" data-v="auto">Auto</button><button type="button" data-v="piper">Natural (Piper)</button><button type="button" data-v="say">macOS</button></div></div>
-          <label class="field"><span>macOS voice (when not using Piper)</span><select id="sVoice"></select></label>
+            <button type="button" data-v="auto" title="Piper when it's installed, otherwise macOS">Auto</button><button type="button" data-v="piper">Natural (Piper)</button><button type="button" data-v="say">macOS</button></div></div>
+          <label class="field" id="sVoiceField"><span>macOS voice</span><select id="sVoice"></select></label>
           <label class="field"><span>Speed</span><select id="sRate"><option value="0">Normal</option><option value="150">Slower</option><option value="215">Faster</option></select></label>
         </section>
         <section class="card">
@@ -392,7 +401,7 @@
           <label class="field"><span>Home address</span><input id="sHome" maxlength="150" placeholder="Street 1, City" autocomplete="street-address"></label>
           <label class="field"><span>Work address</span><input id="sWork" maxlength="150" placeholder="Street 2, City"></label>
         </section>
-        <section class="card">
+        <section class="card wide">
           <h2>Features</h2><p class="note">Off means not loaded, and its commands are ignored.</p>
           <div id="sFeatures"></div>
         </section>
@@ -402,7 +411,7 @@
           <div id="sProviders"></div>
         </section>
       </div>
-      <div class="savebar"><span class="msg" id="sMsg" role="status" style="color:#fff">Change anything above, then save.</span><button class="cta">Save and restart</button></div>
+      <div class="savebar"><span class="msg" id="sMsg" role="status" style="color:#fff">No changes yet.</span><button class="cta" id="sSave" disabled>Save and restart</button></div>
     </form>
     </div>
   </main>
@@ -600,7 +609,7 @@
     modes: ["Say “work mode”, or tap one to change it. Each opens your apps and says a line.", "Modes"],
     reminders: ["They ring with a sound, a notification and a spoken line, and survive a restart.", "Reminders"],
     activity: ["What HOMEBASE heard and did today.", "Activity"],
-    settings: ["Saved in config.local.toml. HOMEBASE restarts for a moment to use them.", "Settings"],
+    settings: ["Saved on this Mac. HOMEBASE restarts for a moment to use them.", "Settings"],
   };
   let view = "dashboard";
   async function route() {
@@ -785,7 +794,7 @@
     const dev = v.listen.device || "", match = o.mics.find(m => dev && m.toLowerCase().includes(dev.toLowerCase())) || dev;
     options($("sMic"), [["", "The Mac's default input"], ...o.mics.map(m => [m, m]), ...(match && !o.mics.includes(match) ? [[match, match]] : [])], match);
     const modes = Object.keys(conf.commands).map(n => [`${n} mode`, `${cap(n)} mode`]);
-    const clapChoices = [["wake", "Wake the Mac"], ["listen", "Listen for a command"], ["goodnight", "Goodnight"], ["", "Nothing"], ...modes];
+    const clapChoices = [["wake", "Wake the Mac"], ["listen", "Listen for a command"], ["goodnight", "Goodnight"], ...modes, ["", "Nothing"]];
     options($("sDouble"), clapChoices, v.clap.double ?? "wake");
     options($("sTriple"), clapChoices, v.clap.triple ?? "goodnight");
     $("sFeatures").innerHTML = '<div class="switches">' + Object.entries(FEATURE_LABELS).map(([k, [t, d]]) =>
@@ -794,14 +803,24 @@
     enabled = new Set(v.ai.providers);
     order = [...v.ai.providers, ...Object.keys(PROVIDER_NAMES).filter(p => !enabled.has(p))];
     providers();
-    $("sMsg").textContent = "Change anything above, then save.";
     saved = JSON.parse(JSON.stringify(v));             // what the form started with, to save only changes
     saved.clap = { double: v.clap.double ?? "wake", triple: v.clap.triple ?? "goodnight" };
     saved.assistant.tts = v.assistant.tts || "auto";
     saved.listen.device = match;
+    dirty();
   }
+  // Save is only on when something differs from what was loaded; the macOS voice only shows when it's used.
+  function dirty() {
+    const n = Object.keys(changed(formValues(), saved)).length;
+    $("sSave").disabled = !n;
+    $("sMsg").textContent = n ? "You have unsaved changes." : "No changes yet.";
+    $("sVoiceField").hidden = tts === "piper" || (tts === "auto" && conf.options.piper);
+    $("sProviders").classList.toggle("dim", !$("sAi").checked);
+  }
+  $("settingsForm").addEventListener("input", () => saved && dirty());
+  $("settingsForm").addEventListener("change", () => saved && dirty());
   function segTts() { $("sTts").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === tts)); }
-  $("sTts").onclick = e => { const b = e.target.closest("button"); if (b && !b.disabled) { tts = b.dataset.v; segTts(); } };
+  $("sTts").onclick = e => { const b = e.target.closest("button"); if (b && !b.disabled) { tts = b.dataset.v; segTts(); dirty(); } };
   function providers() {
     const v = conf.values.ai;
     $("sProviders").innerHTML = order.map((p, i) => {
@@ -814,17 +833,17 @@
         <div class="order"><button type="button" data-up ${i ? "" : "disabled"} aria-label="Move ${name} up">${icon("chevup")}</button>
           <button type="button" data-down ${i < order.length - 1 ? "" : "disabled"} aria-label="Move ${name} down">${icon("chevdown")}</button></div>
         <div class="grid2">
-          <div class="inline"><input data-model value="${esc(v[p].model || "")}" placeholder="model" aria-label="${name} model">${effort}</div>
-          <div class="inline"><input data-key type="password" placeholder="${key ? "Replace the API key" : "Paste your API key"}" aria-label="${name} API key">
-            <button type="button" class="soft" data-savekey>Save key</button></div>
+          <div class="field"><span>Model${p === "claude" ? " and effort" : ""}</span><div class="inline"><input data-model value="${esc(v[p].model || "")}" placeholder="model" aria-label="${name} model">${effort}</div></div>
+          <div class="field"><span>API key (saved right away, in the Keychain)</span><div class="inline"><input data-key type="password" placeholder="${key ? "Replace the API key" : "Paste your API key"}" aria-label="${name} API key">
+            <button type="button" class="soft" data-savekey>Save key</button></div></div>
         </div></div>`;
     }).join("");
   }
   $("sProviders").addEventListener("click", async e => {
     const row = e.target.closest("[data-p]"); if (!row) return;
     const p = row.dataset.p, i = order.indexOf(p);
-    if (e.target.closest("[data-up]")) { order.splice(i - 1, 0, order.splice(i, 1)[0]); providers(); }
-    else if (e.target.closest("[data-down]")) { order.splice(i + 1, 0, order.splice(i, 1)[0]); providers(); }
+    if (e.target.closest("[data-up]")) { keepModels(); order.splice(i - 1, 0, order.splice(i, 1)[0]); providers(); dirty(); }
+    else if (e.target.closest("[data-down]")) { keepModels(); order.splice(i + 1, 0, order.splice(i, 1)[0]); providers(); dirty(); }
     else if (e.target.closest("[data-savekey]")) {
       const key = row.querySelector("[data-key]").value.trim();
       if (!key) return;
@@ -837,7 +856,7 @@
     if (!e.target.matches("[data-on]")) return;
     const p = e.target.closest("[data-p]").dataset.p;
     e.target.checked ? enabled.add(p) : enabled.delete(p);
-    keepModels(); providers();
+    keepModels(); providers(); dirty();
   });
   function keepModels() {   // keep typed model names when the list re-renders
     document.querySelectorAll("#sProviders [data-p]").forEach(row => {
@@ -845,8 +864,7 @@
       const eff = row.querySelector("[data-effort]"); if (eff) conf.values.ai.claude.effort = eff.value;
     });
   }
-  $("settingsForm").onsubmit = e => {
-    e.preventDefault();
+  function formValues() {
     keepModels();
     const ai = { providers: order.filter(p => enabled.has(p)) };
     for (const p of Object.keys(PROVIDER_NAMES)) {
@@ -864,7 +882,11 @@
       clap: { double: $("sDouble").value, triple: $("sTriple").value },
       features, ai,
     };
-    const changes = changed(form, saved);
+    return form;
+  }
+  $("settingsForm").onsubmit = e => {
+    e.preventDefault();
+    const changes = changed(formValues(), saved);
     if (!Object.keys(changes).length) { $("sMsg").textContent = "Nothing changed."; return; }
     save({ settings: changes }, $("sMsg"));
   };
