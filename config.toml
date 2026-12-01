@@ -15,6 +15,8 @@ voice = "Daniel"
 rate = 0                # speaking speed in words per minute (e.g. 160 = slower), 0 = normal
 greeting = "Welcome back. All systems nominal."
 not_understood = "Sorry, I did not catch that."
+# What it says when you only say "hey mini" ({owner} = your name, or "sir"). Picked at random.
+replies = ["Yes, {owner}?", "Yes?", "I'm listening."]
 
 # Turn whole features on or off. Off = not loaded and its commands are ignored.
 [features]
@@ -40,7 +42,7 @@ http = true           # local endpoint for Stream Deck, scripts and `./run.sh --
 # "listen" waits for a voice command, any other text runs that command (e.g. "work mode"),
 # "" turns the pattern off. With wake = false and no "listen", the speech model never loads.
 double = "wake"
-triple = "goodnight"
+triple = ""             # off: goodnight is "hey mini, shut down" (a clap is too easy to set off by accident)
 # Peak loudness (0.0 - 1.0) a sound needs to count as a clap.
 # Run `./run.sh --calibrate` and clap a few times to find a good value.
 threshold = 0.30
@@ -92,11 +94,19 @@ phrase = "hey mini"
 # "hey mini, ask how many frames is three seconds at 24 fps", or anything HOMEBASE doesn't
 # understand. The AI can answer, or pick one of the commands above (never goodnight or
 # commands with `run`). Only the text of what you said is sent, never audio.
-# Providers are tried in this order; one without an API key is skipped.
-#   claude, openai (ChatGPT), deepseek. Ollama (free, local) is coming and will go first.
+# Providers are tried in this order; one without an API key (or Ollama not running) is skipped.
+#   ollama (free, runs on this Mac: ollama.com), claude, openai (ChatGPT), deepseek.
 # Add a key (stored in the macOS Keychain, not here): ./run.sh --set-key claude
-providers = ["claude", "openai", "deepseek"]
+providers = ["ollama", "claude", "openai", "deepseek"]
 timeout = 15            # seconds per provider before trying the next
+# "fallback": HOMEBASE handles its own commands, the AI gets questions and what it didn't get.
+# "always":   the AI hears everything first (smarter, ~1-2 s slower per command). Goodnight and
+#             commands with `run` stay local; with no AI reachable, commands still work offline.
+mode = "fallback"
+
+[ai.ollama]             # install from ollama.com, then: ollama pull llama3.2:3b
+model = "llama3.2:3b"       # ~2 GB of RAM while loaded; "llama3.2:1b" is ~1 GB, less smart
+keep_alive = "5m"           # how long it stays in RAM after a question
 
 [ai.claude]             # needs ./install.sh --claude
 model = "claude-opus-5-5"   # or "claude-haiku-5-5": faster and much cheaper, less smart
@@ -115,6 +125,8 @@ device = ""
 # How long to wait for your command after "hey mini" (or a "listen" clap). If nothing usable
 # comes, HOMEBASE asks you to say it again and waits this long once more.
 max_seconds = 8
+# After "hey mini" on its own: "speak" answers ("Yes, sir?"), "beep" plays a short blip.
+reply = "speak"
 model_path = "models/vosk-model-small-en-us-0.15"
 # Restrict speech recognition to command words + your app names (much more accurate)
 use_grammar = true
@@ -126,7 +138,7 @@ greeting = true
 sound = ""              # optional sound file, e.g. "sounds/mysound.wav"
 open_apps = []          # e.g. ["Spotify"]
 
-# 👏👏👏 Triple clap (or say "goodnight" after a double clap)
+# "hey mini, shut down" / "goodnight" (or a clap pattern, if you set one above)
 [goodnight]
 # Seconds before it happens; clap twice in that time to cancel (0 = no delay)
 grace_seconds = 5

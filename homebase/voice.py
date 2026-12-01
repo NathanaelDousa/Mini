@@ -83,6 +83,12 @@ class Voice:
                 return result["result"][i]["start"]
         return None
 
+    def said_more(self, result: dict) -> bool:
+        """Did the wake recognizer hear words after the wake phrase ("hey mini, what time is it")?"""
+        words = [w["word"] for w in result.get("result", [])]
+        wake = self.wake_phrase.split()
+        return any(words[i:i + len(wake)] == wake and len(words) > i + len(wake) for i in range(len(words)))
+
     def listen(self, heard: list[bytes] | None = None, seconds: float | None = None) -> tuple[str, list[bytes]]:
         """Reads `heard` (audio we already have), then the mic, until a sentence with a command in
         it ends, or `seconds` (default max_seconds) pass. A sentence that is only the wake phrase keeps it listening.

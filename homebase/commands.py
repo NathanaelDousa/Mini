@@ -17,7 +17,7 @@ FIXED_PHRASES = """
 what time is it|what's the time|what is the time|time
 volume up|volume down|turn it up|turn it down|louder|quieter|mute|unmute|un mute
 go to sleep|screen off|lock|lock the screen|lock screen
-goodnight|good night|night mode|close everything|shut everything down
+goodnight|good night|night mode|close everything|shut everything down|shut down|shutdown
 never mind|cancel|nothing|hello|hi|thanks|thank you
 next|next song|next track|skip|skip this song|previous song|previous track|last song
 pause|pause the music|stop the music|play|play music|play some music|resume|resume the music
@@ -88,7 +88,7 @@ def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
     if t in {"nevermind", "never mind", "cancel", "nothing"}:
         return Intent("cancel")
     if t in {"goodnight", "good night", "night mode", "close everything", "shut everything down",
-             "shut it all down", "goodnight mode", "good night mode"}:
+             "shut it all down", "goodnight mode", "good night mode", "shut down", "shutdown"}:
         return Intent("goodnight")
 
     # Reminders and timers

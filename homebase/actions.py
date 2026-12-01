@@ -1,6 +1,7 @@
 """Everything that touches macOS. On other systems it only prints (dry run)."""
 from __future__ import annotations
 
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -54,14 +55,46 @@ class Mac:
         self._run("say", "-v", self.voice, *(["-r", str(self.rate)] if self.rate else []), text)
 
     def _piper_say(self, text: str) -> None:
+        with tempfile.NamedTemporaryFile(suffix=".wav") as f:
+            self._piper_wav(text, f.name)
+            subprocess.run(["afplay", f.name], check=False)
+
+    def _piper_wav(self, text: str, path: str) -> None:
         # Loaded per sentence (~0.5 s) and released after, so it holds no RAM between commands.
         from piper import PiperVoice, SynthesisConfig
         voice = PiperVoice.load(str(self.piper_model))
         speed = SynthesisConfig(length_scale=175 / self.rate if self.rate else 1.0)
-        with tempfile.NamedTemporaryFile(suffix=".wav") as f:
-            with wave.open(f.name, "wb") as w:
-                voice.synthesize_wav(text, w, syn_config=speed)
-            subprocess.run(["afplay", f.name], check=False)
+        with wave.open(path, "wb") as w:
+            voice.synthesize_wav(text, w, syn_config=speed)
+
+    def render(self, text: str) -> Path | None:
+        """`text` as a sound file, made once: so a short reply plays at once instead of after
+        ~0.5 s of loading Piper. Files live in the temp folder (a few KB each)."""
+        if self.dry_run:
+            return None
+        # Named after what it says and how, so a restart reuses it.
+        name = hashlib.sha1(repr((text, self.voice, self.rate, str(self.piper_model))).encode()).hexdigest()[:16]
+        path = Path(tempfile.gettempdir()) / f"homebase-{name}.{'wav' if self.piper_model else 'aiff'}"
+        if path.exists():
+            return path
+        try:
+            if self.piper_model:
+                self._piper_wav(text, str(path))
+            else:
+                self._run("say", "-v", self.voice, *(["-r", str(self.rate)] if self.rate else []), "-o", str(path), text)
+        except Exception as e:
+            print(f"  (couldn't prepare {text!r}: {e})")
+            return None
+        return path
+
+    def say_quick(self, text: str) -> None:
+        """say(), from a ready sound file when there is one."""
+        path = self.render(text)
+        if path and path.exists():
+            print(f"  🗣  {text}")
+            self.play(path)
+        else:
+            self.say(text)
 
     def play(self, path: str | Path, wait: bool = True) -> None:
         if Path(path).exists():

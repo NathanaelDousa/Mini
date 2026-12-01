@@ -142,6 +142,7 @@ check("custom command overrides built-in", (calls[0][-1], ran), ("Not yet", ["ec
 
 # ── HTTP endpoint ──
 import json
+import socket
 import urllib.error
 import urllib.request
 
@@ -305,7 +306,7 @@ for cmd, ok in [("pause the music", True), ("what time is it", True), ("chill mo
 said, ran = [], []
 a.say = said.append
 real_handle = a._handle
-a._handle = lambda text: (ran.append(text), real_handle(text))[1]
+a._handle = lambda text, **kw: (ran.append(text), real_handle(text, **kw))[1]
 for reply, want_said, want_ran in [
     ({"command": "pause the music", "answer": ""}, [], ["pause the music"]),
     ({"command": "goodnight", "answer": ""}, [cfg["assistant"]["not_understood"]], []),
@@ -327,6 +328,25 @@ said.clear()
 real_handle("how tall is the eiffel tower")
 check("AI off -> can't find", said, ["I can't find how tall is the eiffel tower"])
 
+# AI mode "always": the AI hears everything first, but commands still work without it.
+cfg["features"]["ai"], cfg["ai"]["mode"] = True, "always"
+for text, reply, want_asked, want_ran in [
+    ("stop that racket", {"command": "pause the music", "answer": ""}, True, ["stop that racket", "pause the music"]),
+    ("what time is it", None, True, ["what time is it"]),                 # no AI: handled offline
+    ("what time is it", {"command": "", "answer": ""}, True, ["what time is it"]),   # AI made nothing of it
+    ("goodnight", {"command": "", "answer": "nope"}, False, ["goodnight"]),          # never goes to the AI
+]:
+    said.clear(); ran.clear(); asked.clear()
+    ai.ask = lambda c, s, t, r=reply: asked.append(t) or r
+    a.handle(text)
+    check(f"AI always: {text!r} (AI says {reply}) -> asked {want_asked}, ran {want_ran}",
+          (bool(asked), ran, len(asked)), (want_asked, want_ran, int(want_asked)))
+said.clear()
+ai.ask = lambda c, s, t: None
+a.handle("what time is it")
+check("AI always, no AI: 'what time is it' answered offline", said[0].startswith("It is"), True)
+cfg["ai"]["mode"] = "fallback"
+
 importlib_ai = __import__("importlib").reload(ai)          # undo the fakes above
 got = []
 
@@ -335,7 +355,9 @@ class FakeAPI(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         got.append((self.path, self.headers["Authorization"],
                     json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
-        body = json.dumps({"choices": [{"message": {"content": '{"command": "", "answer": "hi"}'}}]}).encode()
+        content = '{"command": "", "answer": "hi"}'
+        body = json.dumps({"message": {"content": content}} if self.path == "/api/chat"     # Ollama
+                          else {"choices": [{"message": {"content": content}}]}).encode()
         self.send_response(200)
         self.end_headers()
         self.wfile.write(body)
@@ -356,6 +378,17 @@ check("AI: OpenAI-style request (path, key, JSON mode, model)",
       (got[0][0], got[0][1], got[0][2]["response_format"], got[0][2]["model"]),
       ("/chat/completions", "Bearer sk-test", {"type": "json_object"}, "deepseek-chat"))
 check("AI: nothing configured -> None", ai.ask({"providers": ["openai"]}, "s", "t"), None)
+got.clear()
+reply = ai.ask({"providers": ["ollama"], "ollama": {"model": "llama3.2:3b", "url": url}}, "system", "hello")
+check("AI: Ollama, no key needed", reply, {"command": "", "answer": "hi"})
+check("AI: Ollama request (path, no key, schema, model, not streamed)",
+      (got[0][0], got[0][1], got[0][2]["format"]["required"], got[0][2]["model"], got[0][2]["stream"]),
+      ("/api/chat", None, ["command", "answer"], "llama3.2:3b", False))
+closed = socket.socket(); closed.bind(("127.0.0.1", 0)); dead = f"http://127.0.0.1:{closed.getsockname()[1]}"; closed.close()
+reply = ai.ask({"providers": ["ollama", "deepseek"], "ollama": {"url": dead},
+                "deepseek": {"model": "deepseek-chat", "url": url}}, "system", "hello")
+check("AI: Ollama not running -> the next provider", reply, {"command": "", "answer": "hi"})
+check("AI: Ollama running? (fake server has no /api/tags; closed port)", (ai.ollama_running(url), ai.ollama_running(dead)), (False, False))
 api.shutdown()
 
 # ── settings from the panel ──
@@ -437,6 +470,12 @@ with tempfile.TemporaryDirectory() as d:
         first.handle("what time is it")
         first.handle("mute")
         check("activity chart survives a restart", sum(Assistant(fresh_cfg, dry_run=True).activity), 2)
+        from datetime import timedelta
+        later = Assistant(fresh_cfg, dry_run=True)
+        later.activity_day -= timedelta(days=1)                 # as if those 2 were yesterday
+        check("after midnight the chart still shows the last 24 hours", sum(later.last_24h()) <= 2, True)
+        today, prev = later.days(datetime.now())
+        check("after midnight: yesterday kept, today starts at 0", (sum(today), sum(prev)), (0, 2))
     finally:
         hm.ROOT = old_root
         Assistant.save_state = lambda self, **changes: self.state.update(changes)

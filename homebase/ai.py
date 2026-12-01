@@ -6,6 +6,7 @@ main.py only runs a command after checking it against that list, so the AI can't
 anything you couldn't say yourself (and never goodnight or your `run` commands).
 
 Providers are tried in the order of [ai] providers; one without an API key is skipped.
+Ollama runs the model on this Mac: no key, nothing leaves the machine.
 Keys come from an environment variable or the macOS Keychain (./run.sh --set-key <provider>),
 never from config.toml.
 """
@@ -14,10 +15,12 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import urllib.error
 import urllib.request
 
 ENV_KEYS = {"claude": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "deepseek": "DEEPSEEK_API_KEY"}
-# Providers that speak the OpenAI chat format (Ollama will join these later).
+OLLAMA_URL = "http://127.0.0.1:11434"
+# Providers that speak the OpenAI chat format.
 OPENAI_STYLE = {"openai": "https://api.openai.com/v1", "deepseek": "https://api.deepseek.com"}
 SCHEMA = {
     "type": "object",
@@ -59,13 +62,15 @@ def store_key(provider: str, key: str) -> None:
 def ask(cfg: dict, system: str, text: str) -> dict | None:
     """Try each configured provider in order; {"command", "answer"} from the first that works."""
     for provider in cfg.get("providers", []):
-        key = api_key(provider)
-        if not key:
+        key = "" if provider == "ollama" else api_key(provider)
+        if not key and provider != "ollama":
             print(f"  (AI: no API key for {provider}, skipping. Add one: ./run.sh --set-key {provider})")
             continue
         p = cfg.get(provider, {})
         try:
-            if provider == "claude":
+            if provider == "ollama":
+                reply = _ollama(cfg.get("ollama", {}), system, text, cfg.get("timeout", 15))
+            elif provider == "claude":
                 reply = _claude(key, p, system, text, cfg.get("timeout", 15))
             elif provider in OPENAI_STYLE:
                 reply = _openai_style(OPENAI_STYLE[provider], key, p, system, text, cfg.get("timeout", 15))
@@ -108,3 +113,34 @@ def _openai_style(base: str, key: str, p: dict, system: str, text: str, timeout:
                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(json.load(r)["choices"][0]["message"]["content"])
+
+
+def ollama_running(url: str = OLLAMA_URL) -> bool:
+    try:
+        with urllib.request.urlopen(f"{url}/api/tags", timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def _ollama(p: dict, system: str, text: str, timeout: float) -> dict:
+    body = {
+        "model": p.get("model", "llama3.2:3b"),
+        "stream": False,
+        "format": SCHEMA,                          # structured output: always valid JSON
+        # How long the model stays in memory after a question. Short, because RAM is shared
+        # with Premiere and Photoshop; the next question after that loads it again (a few seconds).
+        "keep_alive": p.get("keep_alive", "5m"),
+        "options": {"num_predict": 300},
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
+    }
+    req = urllib.request.Request(f"{p.get('url', OLLAMA_URL)}/api/chat", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=max(timeout, 30)) as r:   # loading the model takes a moment
+            return json.loads(json.load(r)["message"]["content"])
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, ConnectionRefusedError):
+            raise RuntimeError("Ollama isn't running (install it from ollama.com, then: ollama pull "
+                               f"{body['model']})") from None
+        raise

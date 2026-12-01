@@ -12,17 +12,19 @@ from pathlib import Path
 
 FEATURES = ["apps", "volume", "time", "screen", "reminders", "goodnight", "welcome", "wake", "ai",
             "spotify", "disk", "schedule", "exports", "projects", "maps", "http"]
-PROVIDERS = ["claude", "openai", "deepseek"]
+PROVIDERS = ["ollama", "claude", "openai", "deepseek"]
 
 # key -> how to check it: a type, a tuple of allowed values, or a nested dict.
 EDITABLE = {
     "assistant": {"name": str, "owner": str, "voice": str, "rate": int, "tts": ("auto", "piper", "say")},
     "wake": {"phrase": str},
     "places": {"home": str, "work": str},
-    "listen": {"device": str},
+    "listen": {"device": str, "reply": ("speak", "beep")},
     "clap": {"double": str, "triple": str},
     "features": {f: bool for f in FEATURES},
     "ai": {"providers": [PROVIDERS],
+           "mode": ("fallback", "always"),
+           "ollama": {"model": str},
            "claude": {"model": str, "effort": ("low", "medium", "high")},
            "openai": {"model": str},
            "deepseek": {"model": str}},

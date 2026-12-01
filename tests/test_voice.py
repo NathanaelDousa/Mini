@@ -69,6 +69,8 @@ def run(*parts, ai_on: bool = False, wait: float = 8) -> list[str]:
     c["listen"]["max_seconds"] = wait
     a = Assistant(c, dry_run=True)
     a.mac.beep = lambda: None
+    replied.clear()
+    a.mac.say_quick = replied.append
     a.handle = lambda text: handled.append(text)
     t = threading.Thread(target=a.run, daemon=True)
     t.start()
@@ -78,6 +80,7 @@ def run(*parts, ai_on: bool = False, wait: float = 8) -> list[str]:
 
 
 fails = 0
+replied: list[str] = []          # what it answered after the wake phrase ("Yes, sir?")
 
 
 def check(name, got, want):
@@ -89,7 +92,9 @@ def check(name, got, want):
 
 check("wake + command in one breath", run(speech(f"{WAKE}, what time is it")), ["what time is it"])
 check("wake + app", run(speech(f"{WAKE}, open photoshop")), ["open photoshop"])
+check("wake + command in one breath: no 'Yes?' in between", replied, [])
 check("wake alone, then the command", run(speech(WAKE), silence(1.0), speech("volume down")), ["volume down"])
+check("wake alone: it answers first", len(replied), 1)
 heard = run(speech(f"{WAKE}, remind me in ten minutes to check the export"))
 r = parse_reminder(heard[0]) if heard else None
 check("wake + reminder keeps the free words", r and (round((r.due - time.time()) / 60), r.message),

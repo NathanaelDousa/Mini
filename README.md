@@ -4,7 +4,7 @@ A tiny, offline, clap-and-voice home assistant for macOS. Clap twice, say a comm
 
 - **🗣️ "Hey mini, …"**: say the wake word and a command in one go ("hey mini, what time is it"), or say "hey mini", wait for the blip, then the command. The wake word costs about 1% of one CPU core, and you can change it in `[wake]`.
 - **👏👏 Clap twice**: wake the Mac: screen on, plus a greeting if you were away
-- **👏👏👏 Clap three times**: goodnight. You get 5 seconds to cancel by clapping twice. Then it closes your apps (except the ones in `keep_open`), mutes and turns the screen off. Apps with unsaved work still ask you to save, so nothing gets lost.
+- **"hey mini, shut down"** (or "goodnight"): closes your apps (except the ones in `keep_open`), mutes and turns the screen off. Apps with unsaved work still ask you to save, so nothing gets lost. You can also put it on a triple clap in Settings (with a 5-second countdown you cancel by clapping twice); that's off by default because claps go off by accident.
 
 - **"open premiere pro"**, "launch photoshop", "start the editor": opens apps, fuzzy-matched, so "premier pro" works too
 - **"close photoshop"**
@@ -14,7 +14,6 @@ A tiny, offline, clap-and-voice home assistant for macOS. Clap twice, say a comm
 - **"remind me in twenty minutes to check the export"**, "remind me to call mom in an hour", "remind me at five thirty pm to post the short"
 - **"set a timer for ten minutes"**, "timer for half an hour"
 - **"what are my reminders"**, "clear my reminders"
-- **"goodnight"**: the same as a triple clap, without the countdown
 - **"go to sleep"**: screen off · **"lock"**: lock screen · **"never mind"**
 - **"next song"**, "pause the music", "play music", **"what's playing"**: Spotify
 - **"how much space is left"**: free disk space. It also warns you once when the disk drops below `warn_gb`.

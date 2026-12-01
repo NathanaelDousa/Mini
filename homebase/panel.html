@@ -304,18 +304,18 @@
     <div class="cards">
       <article class="heat" aria-labelledby="todayTitle" data-show="dashboard activity" style="view-transition-name:card-today">
       <div class="head">
-        <h2 id="todayTitle">Today</h2>
+        <h2 id="todayTitle">Last 24 hours</h2>
         <div style="display:flex;gap:6px">
           <a class="glass" href="#activity">Per 15 minutes</a>
           <button class="glass icon" id="refresh" aria-label="Refresh"><svg><use href="#i-refresh"/></svg></button>
         </div>
       </div>
       <div class="big" id="total">0<span class="fade"> commands</span></div>
-      <span class="tag" id="last"><svg><use href="#i-up"/></svg>nothing yet today</span>
+      <span class="tag" id="last"><svg><use href="#i-up"/></svg>nothing yet</span>
       <div class="chart">
         <div class="yaxis" id="yaxis"><span></span><span></span><span>0</span></div>
         <div class="bars" id="bars"></div>
-        <div class="xaxis"><span>00</span><span>03</span><span>06</span><span>09</span><span>12</span><span>15</span><span>18</span><span>21</span><span>24</span></div>
+        <div class="xaxis" id="xaxis"></div>
       </div>
     </article>
       <article class="heat mic" aria-labelledby="micTitle" data-show="dashboard" style="view-transition-name:card-mic">
@@ -385,13 +385,14 @@
         <section class="card">
           <h2>Voice</h2><p class="note">How HOMEBASE sounds.</p>
           <div class="field"><span>Engine</span><div class="seg" role="group" aria-label="Voice engine" id="sTts">
-            <button type="button" data-v="auto" title="Piper when it's installed, otherwise macOS">Auto</button><button type="button" data-v="piper">Natural (Piper)</button><button type="button" data-v="say">macOS</button></div></div>
+            <button type="button" data-v="auto" title="Piper when it's installed, otherwise macOS">Auto</button><button type="button" data-v="piper">Natural (Piper)</button><button type="button" data-v="say">macOS</button></div><small class="msg" id="sVoiceNow" role="status"></small></div>
           <label class="field" id="sVoiceField"><span>macOS voice</span><select id="sVoice"></select></label>
           <label class="field"><span>Speed</span><select id="sRate"><option value="0">Normal</option><option value="150">Slower</option><option value="215">Faster</option></select></label>
         </section>
         <section class="card">
           <h2>Listening</h2><p class="note">Two or three syllables that don't come up in normal talk work best.</p>
           <label class="field"><span>Wake phrase</span><input id="sWake" maxlength="30" required placeholder="hey mini"></label>
+          <label class="field"><span>When you only say the wake phrase</span><select id="sReply"><option value="speak">Answer (“Yes, sir?”)</option><option value="beep">Beep</option></select></label>
           <label class="field"><span>Microphone</span><select id="sMic"></select></label>
           <label class="field"><span>Double clap</span><select id="sDouble"></select></label>
           <label class="field"><span>Triple clap</span><select id="sTriple"></select></label>
@@ -406,8 +407,11 @@
           <div id="sFeatures"></div>
         </section>
         <section class="card wide">
-          <h2>AI</h2><p class="note">For questions and anything HOMEBASE doesn't understand. Tried top to bottom; only the text of what you said is sent.</p>
+          <h2>AI</h2><p class="note">Providers are tried top to bottom. Only the text of what you said is sent, never audio.</p>
           <label class="switch"><span><b>Use AI</b><small>Off keeps HOMEBASE fully offline.</small></span><input type="checkbox" id="sAi"></label>
+          <label class="field"><span>What goes to the AI</span><select id="sAiMode">
+            <option value="fallback">Questions, and what HOMEBASE doesn't understand</option>
+            <option value="always">Everything (smarter, a second or two slower)</option></select></label>
           <div id="sProviders"></div>
         </section>
       </div>
@@ -455,13 +459,19 @@
     return owner ? `${part}, ${owner}!` : `${part}!`;
   }
 
+  // The chart is the last 24 hours: bar 95 is the current quarter hour, bar 0 the one 23:45 before it.
+  function slotTime(i) {
+    const now = new Date(), start = Math.floor((now.getHours() * 60 + now.getMinutes()) / 15) + 1;
+    const slot = (start + i) % 96;
+    return `${String(Math.floor(slot / 4)).padStart(2, "0")}:${String(slot % 4 * 15).padStart(2, "0")}`;
+  }
   function renderChart(activity) {
     const max = Math.max(1, ...activity);
-    const now = new Date(), slotNow = Math.floor((now.getHours() * 60 + now.getMinutes()) / 15);
     $("yaxis").children[0].textContent = max;
     $("yaxis").children[1].textContent = max > 1 ? Math.round(max / 2) : "";
+    setHTML($("xaxis"), [0, 16, 32, 48, 64, 80].map(i => `<span>${slotTime(i)}</span>`).join("") + "<span>now</span>");
     $("bars").innerHTML = activity.map((n, i) =>
-      `<div class="bar${n ? "" : " empty"}${i === tipSlot ? " hot" : ""}" data-i="${i}" style="--h:${n ? 12 + 88 * n / max : i <= slotNow ? 7 : 3}%"></div>`).join("");
+      `<div class="bar${n ? "" : " empty"}${i === tipSlot ? " hot" : ""}" data-i="${i}" style="--h:${n ? 12 + 88 * n / max : 7}%"></div>`).join("");
     renderTip();
   }
 
@@ -470,13 +480,13 @@
     if (tipSlot === null || !state) return;
     const n = state.activity[tipSlot], total = state.activity.reduce((a, b) => a + b, 0);
     const bar = $("bars").children[tipSlot];
-    const from = `${String(Math.floor(tipSlot / 4)).padStart(2, "0")}:${String(tipSlot % 4 * 15).padStart(2, "0")}`;
+    const from = slotTime(tipSlot);
     const tip = document.createElement("div");
     tip.className = "tip";
     tip.style.setProperty("--x", `${bar.offsetLeft + bar.offsetWidth / 2}px`);
     tip.style.setProperty("--top", `${bar.offsetHeight}px`);
     tip.innerHTML = `<b>${n} command${n === 1 ? "" : "s"}</b>` +
-      (total ? `<span class="pill">${icon("up")}${Math.round(100 * n / total)}%</span>` : "") + `<small>from ${from} today</small>`;
+      (total ? `<span class="pill">${icon("up")}${Math.round(100 * n / total)}%</span>` : "") + `<small>from ${from}</small>`;
     $("bars").append(tip);
   }
 
@@ -539,14 +549,15 @@
     const total = s.activity.reduce((a, b) => a + b, 0);
     $("total").innerHTML = `${total}<span class="fade"> command${total === 1 ? "" : "s"}</span>`;
     const lastHeard = s.recent.filter(r => r.heard).at(-1);
-    const lastSlot = s.activity.findLastIndex(n => n > 0);    // the chart is kept per day, the list may be older
-    $("last").innerHTML = icon("up") + (lastHeard && new Date(lastHeard.t * 1000).toDateString() === new Date().toDateString()
+    const lastSlot = s.activity.findLastIndex(n => n > 0);    // the list may be older than the chart
+    $("last").innerHTML = icon("up") + (lastHeard && Date.now() / 1000 - lastHeard.t < 86400
       ? `last at ${clock(lastHeard.t)}`
-      : lastSlot >= 0 ? `last around ${String(Math.floor(lastSlot / 4)).padStart(2, "0")}:${String(lastSlot % 4 * 15).padStart(2, "0")}` : "nothing yet today");
+      : lastSlot >= 0 ? `last around ${slotTime(lastSlot)}` : "nothing yet");
     renderChart(s.activity);
 
     $("micState").textContent = s.paused ? "Mic off" : on ? "Listening" : "Typing mode";
     $("voice").textContent = s.voice;
+    $("sVoiceNow").textContent = `Speaking now with ${s.voice}.`;
     $("wake").innerHTML = icon("chat") + esc(s.wake ? `“${s.wake}”` : "wake word off");
     $("micName").innerHTML = icon("mic") + esc(s.mic || "no mic");
     const canPause = s.listening || s.paused;
@@ -608,7 +619,7 @@
   const HEADS = {
     modes: ["Say “work mode”, or tap one to change it. Each opens your apps and says a line.", "Modes"],
     reminders: ["They ring with a sound, a notification and a spoken line, and survive a restart.", "Reminders"],
-    activity: ["What HOMEBASE heard and did today.", "Activity"],
+    activity: ["What HOMEBASE heard and did lately.", "Activity"],
     settings: ["Saved on this Mac. HOMEBASE restarts for a moment to use them.", "Settings"],
   };
   let view = "dashboard";
@@ -774,7 +785,7 @@
     exports: ["Exports", "“Your export is done”"], projects: ["Projects", "“New project …” folders"],
     maps: ["Traffic & places", "Apple Maps: travel times, nearest shops"],
   };
-  const PROVIDER_NAMES = { claude: ["Claude", "Anthropic"], openai: ["ChatGPT", "OpenAI"], deepseek: ["DeepSeek", "DeepSeek"] };
+  const PROVIDER_NAMES = { ollama: ["Ollama", "On this Mac, free"], claude: ["Claude", "Anthropic"], openai: ["ChatGPT", "OpenAI"], deepseek: ["DeepSeek", "DeepSeek"] };
   let order = [], enabled = new Set(), tts = "auto";
   const options = (sel, items, current) => {
     sel.innerHTML = items.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join("");
@@ -790,23 +801,27 @@
     options($("sVoice"), voices.map(x => [x, x]), v.assistant.voice);
     options($("sRate"), [["0", "Normal"], ["150", "Slower"], ["215", "Faster"]], String(v.assistant.rate || 0));
     $("sWake").value = v.wake.phrase || "";
+    $("sReply").value = v.listen.reply || "speak";
     $("sHome").value = v.places.home || ""; $("sWork").value = v.places.work || "";
     const dev = v.listen.device || "", match = o.mics.find(m => dev && m.toLowerCase().includes(dev.toLowerCase())) || dev;
     options($("sMic"), [["", "The Mac's default input"], ...o.mics.map(m => [m, m]), ...(match && !o.mics.includes(match) ? [[match, match]] : [])], match);
     const modes = Object.keys(conf.commands).map(n => [`${n} mode`, `${cap(n)} mode`]);
     const clapChoices = [["wake", "Wake the Mac"], ["listen", "Listen for a command"], ["goodnight", "Goodnight"], ...modes, ["", "Nothing"]];
     options($("sDouble"), clapChoices, v.clap.double ?? "wake");
-    options($("sTriple"), clapChoices, v.clap.triple ?? "goodnight");
+    options($("sTriple"), clapChoices, v.clap.triple ?? "");
     $("sFeatures").innerHTML = '<div class="switches">' + Object.entries(FEATURE_LABELS).map(([k, [t, d]]) =>
       `<label class="switch"><span><b>${t}</b><small>${d}</small></span><input type="checkbox" data-f="${k}" ${v.features[k] ? "checked" : ""}></label>`).join("") + "</div>";
     $("sAi").checked = v.features.ai;
+    $("sAiMode").value = v.ai.mode || "fallback";
     enabled = new Set(v.ai.providers);
     order = [...v.ai.providers, ...Object.keys(PROVIDER_NAMES).filter(p => !enabled.has(p))];
     providers();
     saved = JSON.parse(JSON.stringify(v));             // what the form started with, to save only changes
-    saved.clap = { double: v.clap.double ?? "wake", triple: v.clap.triple ?? "goodnight" };
+    saved.clap = { double: v.clap.double ?? "wake", triple: v.clap.triple ?? "" };
     saved.assistant.tts = v.assistant.tts || "auto";
     saved.listen.device = match;
+    saved.listen.reply = v.listen.reply || "speak";
+    saved.ai.mode = v.ai.mode || "fallback";
     dirty();
   }
   // Save is only on when something differs from what was loaded; the macOS voice only shows when it's used.
@@ -829,13 +844,13 @@
         `<option ${x === (v.claude.effort || "low") ? "selected" : ""}>${x}</option>`).join("")}</select>` : "";
       return `<div class="provider ${on ? "" : "off"}" data-p="${p}">
         <label class="switch" style="border:0;padding:0"><input type="checkbox" data-on ${on ? "checked" : ""} aria-label="Use ${name}"></label>
-        <div class="who"><b>${i + 1}. ${name}</b><small>${by} · <span class="state ${key ? "" : "off"}" style="padding:1px 8px">${key ? "key saved" : "no key"}</span></small></div>
+        <div class="who"><b>${i + 1}. ${name}</b><small>${by} · <span class="state ${key ? "" : "off"}" style="padding:1px 8px">${p === "ollama" ? (key ? "running" : "not running") : key ? "key saved" : "no key"}</span></small></div>
         <div class="order"><button type="button" data-up ${i ? "" : "disabled"} aria-label="Move ${name} up">${icon("chevup")}</button>
           <button type="button" data-down ${i < order.length - 1 ? "" : "disabled"} aria-label="Move ${name} down">${icon("chevdown")}</button></div>
         <div class="grid2">
           <div class="field"><span>Model${p === "claude" ? " and effort" : ""}</span><div class="inline"><input data-model value="${esc(v[p].model || "")}" placeholder="model" aria-label="${name} model">${effort}</div></div>
-          <div class="field"><span>API key (saved right away, in the Keychain)</span><div class="inline"><input data-key type="password" placeholder="${key ? "Replace the API key" : "Paste your API key"}" aria-label="${name} API key">
-            <button type="button" class="soft" data-savekey>Save key</button></div></div>
+          ${p === "ollama" ? `<p class="msg">No key needed: it runs on this Mac and nothing leaves it. ${key ? "" : "Install it from ollama.com, then run <code>ollama pull " + esc(v.ollama.model || "llama3.2:3b") + "</code> in Terminal."}</p>` : `<div class="field"><span>API key (saved right away, in the Keychain)</span><div class="inline"><input data-key type="password" placeholder="${key ? "Replace the API key" : "Paste your API key"}" aria-label="${name} API key">
+            <button type="button" class="soft" data-savekey>Save key</button></div></div>`}
         </div></div>`;
     }).join("");
   }
@@ -866,7 +881,7 @@
   }
   function formValues() {
     keepModels();
-    const ai = { providers: order.filter(p => enabled.has(p)) };
+    const ai = { providers: order.filter(p => enabled.has(p)), mode: $("sAiMode").value };
     for (const p of Object.keys(PROVIDER_NAMES)) {
       const m = conf.values.ai[p].model;
       if (m) ai[p] = { model: m };
@@ -878,7 +893,7 @@
       assistant: { owner: $("sOwner").value.trim(), name: $("sName").value.trim(), voice: $("sVoice").value, rate: +$("sRate").value, tts },
       wake: { phrase: $("sWake").value.trim().toLowerCase() },
       places: { home: $("sHome").value.trim(), work: $("sWork").value.trim() },
-      listen: { device: $("sMic").value },
+      listen: { device: $("sMic").value, reply: $("sReply").value },
       clap: { double: $("sDouble").value, triple: $("sTriple").value },
       features, ai,
     };

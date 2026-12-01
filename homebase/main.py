@@ -1,4 +1,4 @@
-"""HOMEBASE — "hey mini, <command>". Clap twice to wake the Mac, three times for goodnight.
+"""HOMEBASE — "hey mini, <command>". Clap twice to wake the Mac; "hey mini, shut down" for goodnight.
 
   ./run.sh               normal mode
   ./run.sh --calibrate   shows live loudness so you can tune the clap threshold
@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import queue
+import random
 import re
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ import time
 import tomllib
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .actions import IS_MAC, Mac
@@ -83,10 +84,13 @@ class Assistant:
         except (OSError, ValueError):
             self.state = {}
         kept = self.state.get("activity", {})
-        today = datetime.now().date()
-        self.activity = (kept["counts"] if kept.get("day") == today.isoformat() and len(kept.get("counts", [])) == 96
-                         else [0] * 96)          # commands per 15 minutes today, for the panel chart
-        self.activity_day = today
+        ok = lambda counts: counts if isinstance(counts, list) and len(counts) == 96 else [0] * 96
+        # Commands per 15 minutes, today and the day before: the panel shows the last 24 hours.
+        self.activity, self.activity_prev = ok(kept.get("counts")), ok(kept.get("prev"))
+        try:
+            self.activity_day = date.fromisoformat(kept["day"])
+        except (KeyError, TypeError, ValueError):
+            self.activity_day = date.min
         self.recent.extend(self.state.get("recent", [])[-12:])
         self.mic_name = ""
         self.q: queue.Queue | None = None
@@ -137,7 +141,7 @@ class Assistant:
             "mic": self.mic_name,
             "disk_free_gb": round(shutil.disk_usage(os.path.expanduser(
                 self.cfg.get("disk", {}).get("path", "/"))).free / 10**9, 1),
-            "activity": self.activity if self.activity_day == datetime.now().date() else [0] * 96,
+            "activity": self.last_24h(),
             "commands": [{"name": n, "say": c.get("say", ""), "open": c.get("open", [])}
                          for n, c in self.commands.items()],
             "reminders": [{"id": r.id, "message": r.message, "due": r.due} for r in self.reminders.upcoming()],
@@ -151,13 +155,14 @@ class Assistant:
                   if group not in ("features", "ai")}
         values["features"] = {f: self.on(f) for f in settings.FEATURES}
         a = c.get("ai", {})
-        values["ai"] = {"providers": a.get("providers", []),
+        values["ai"] = {"providers": a.get("providers", []), "mode": a.get("mode", "fallback"),
                         **{p: {k: a.get(p, {}).get(k) for k in settings.EDITABLE["ai"][p]} for p in settings.PROVIDERS}}
         return {
             "values": values,
             "commands": {n: {"say": m.get("say", ""), "open": m.get("open", []), "phrases": m.get("phrases", []),
                              "run": bool(m.get("run"))} for n, m in self.commands.items()},
-            "keys": {p: bool(ai.api_key(p)) for p in settings.PROVIDERS},
+            # For Ollama: is it running (no key needed).
+            "keys": {p: ai.ollama_running() if p == "ollama" else bool(ai.api_key(p)) for p in settings.PROVIDERS},
             "options": {"apps": self.apps.apps, "voices": mac_voices(), "mics": mics(),
                         "piper": self.piper_model() is not None or (ROOT / "models/piper").exists()},
         }
@@ -184,6 +189,21 @@ class Assistant:
         self.paused = paused
         print("⏸  microphone off" if paused else "▶️  microphone on")
 
+    def days(self, now: datetime) -> tuple[list[int], list[int]]:
+        """(today, yesterday) counts per 15 minutes, as of `now`."""
+        if self.activity_day == now.date():
+            return self.activity, self.activity_prev
+        if self.activity_day == now.date() - timedelta(days=1):
+            return [0] * 96, self.activity
+        return [0] * 96, [0] * 96
+
+    def last_24h(self) -> list[int]:
+        """96 slots of 15 minutes; the last one is the current quarter hour."""
+        now = datetime.now()
+        today, prev = self.days(now)
+        slot = (now.hour * 60 + now.minute) // 15
+        return prev[slot + 1:] + today[:slot + 1]
+
     # ── what happens on a command ──
     def handle(self, text: str) -> Intent:
         with self.handle_lock:      # voice, typing and HTTP commands can arrive at the same time
@@ -191,23 +211,33 @@ class Assistant:
 
     def handle_unlocked(self, text: str) -> Intent:
         """For a command decided while already inside handle() (the AI's pick)."""
-        return self._handle(text)
+        return self._handle(text, ai_first=False)
 
-    def _handle(self, text: str) -> Intent:
+    def ai_handles_everything(self) -> bool:
+        return self.on("ai") and self.cfg.get("ai", {}).get("mode") == "always"
+
+    def _handle(self, text: str, ai_first: bool = True) -> Intent:
         intent = parse(text, self.phrases)
         print(f"  heard: {text!r} -> {intent.action} {intent.target}")
         self.remember({"t": time.time(), "heard": text, "action": intent.action, "target": intent.target})
         now = datetime.now()
-        if now.date() != self.activity_day:          # a new day: start the chart over
-            self.activity, self.activity_day = [0] * 96, now.date()
+        self.activity, self.activity_prev = self.days(now)
+        self.activity_day = now.date()
         self.activity[(now.hour * 60 + now.minute) // 15] += 1
-        self.save_state(activity={"day": now.date().isoformat(), "counts": self.activity})
+        self.save_state(activity={"day": now.date().isoformat(), "counts": self.activity, "prev": self.activity_prev})
         m = self.mac
+        # AI mode "always": the AI hears everything first. Goodnight, cancel and commands with
+        # `run` stay local (the AI may never run those). No AI reachable: handled offline below.
+        local_only = intent.action in ("goodnight", "cancel") or (
+            intent.action == "custom" and "run" in self.commands[intent.target])
+        ai_tried = ai_first and self.ai_handles_everything() and not local_only
+        if ai_tried and self.ask_ai(text, offline_ok=True):
+            return intent
         if not self.on(FEATURE.get(intent.action)):
             self.say(self.cfg["assistant"]["not_understood"])
         elif intent.action in ("open", "close"):
             app = self.apps.resolve(intent.target)
-            if not app and intent.fallback and self.on("ai"):
+            if not app and intent.fallback and self.on("ai") and not ai_tried:
                 self.ask_ai(text)                  # not a command we know: let the AI try
             elif not app:
                 self.say(f"I can't find {intent.target}")
@@ -262,7 +292,10 @@ class Assistant:
         elif intent.action == "project":
             self.new_project(intent.target)
         elif intent.action == "ask":
-            self.ask_ai(intent.target) if intent.target else self.say("What's your question?")
+            if ai_tried or not intent.target:     # the AI already had its go
+                self.say(self.cfg["assistant"]["not_understood"] if intent.target else "What's your question?")
+            else:
+                self.ask_ai(intent.target)
         elif intent.action == "hello":
             self.say("At your service.")
         elif intent.action == "cancel":
@@ -304,9 +337,12 @@ class Assistant:
                 "new project <name>, how long to work, how long to get home, nearest <kind of place>.\n"
                 f"Apps: {', '.join(self.apps.apps)}.")
 
-    def ask_ai(self, text: str) -> None:
+    def ask_ai(self, text: str, offline_ok: bool = False) -> bool:
+        """The AI answers or picks a command. With `offline_ok`, returns False (and says nothing)
+        when no AI could be reached or it made nothing of it, so the caller handles it locally."""
         if not self.on("ai"):
-            return self.say(self.cfg["assistant"]["not_understood"])
+            self.say(self.cfg["assistant"]["not_understood"])
+            return True
         if self.recent and "heard" in self.recent[-1]:
             self.recent[-1]["action"] = "ai"        # the panel shows "Asked AI"
             self.save_state(recent=list(self.recent))
@@ -316,14 +352,20 @@ class Assistant:
         reply = ai.ask(self.cfg.get("ai", {}), self.ai_prompt(), text)
         wait.cancel()
         if reply is None:
-            return self.say("Sorry, I couldn't reach the AI.")
+            if offline_ok:
+                return False
+            self.say("Sorry, I couldn't reach the AI.")
+            return True
         print(f"  AI: {reply}")
         if reply["command"] and self.ai_command_ok(reply["command"]):
             self.handle_unlocked(reply["command"])
         elif reply["answer"]:
             self.say(reply["answer"])
+        elif offline_ok:
+            return False
         else:
             self.say(self.cfg["assistant"]["not_understood"])
+        return True
 
     def start_background(self) -> None:
         """Time-based checks and the HTTP endpoint, if their features are on."""
@@ -525,7 +567,7 @@ class Assistant:
         c = self.cfg["clap"]
         # What each clap pattern does: "wake" (screen on + greeting), "listen" (wait for a voice
         # command), any command text, or "" for nothing.
-        actions = {"double": c.get("double", "wake"), "triple": c.get("triple", "goodnight")}
+        actions = {"double": c.get("double", "wake"), "triple": c.get("triple", "")}
         self.detector = det = self.clap_detector()
         use_wake = self.on("wake")
         self.q = q = queue.Queue()
@@ -540,6 +582,8 @@ class Assistant:
         fed = 0                                       # blocks given to wake_rec since its last Reset()
         self.mac.keep_awake(os.getpid())
         self.start_background()
+        if self.cfg["listen"].get("reply", "speak") == "speak":   # make the replies now, so they play at once
+            threading.Thread(target=lambda: [self.mac.render(r) for r in self.replies()], daemon=True).start()
 
         def callback(indata, frames, t, status):
             q.put(indata.copy())
@@ -577,7 +621,7 @@ class Assistant:
                         print(f"🗣  {self.wake_phrase}!")
                         self.mac.wake_display()
                         self.unmute_after_goodnight()
-                        self.safely(self.voice_command, audio)
+                        self.safely(self.voice_command, audio, self.voice.said_more(result))
                     elif not action:
                         continue
                     else:
@@ -621,14 +665,25 @@ class Assistant:
             traceback.print_exc()
             self.say("Sorry, something went wrong.")
 
-    def voice_command(self, audio: list[bytes]) -> None:
-        """Stage 2. `audio` is what the wake recognizer heard so far (empty after a clap); the
-        command may be in it ("hey mini, what time is it"), partly in it, or still to come.
+    def replies(self) -> list[str]:
+        owner = self.cfg["assistant"].get("owner") or "sir"
+        return [r.replace("{owner}", owner) for r in self.cfg["assistant"].get("replies", ["Yes?"])]
+
+    def voice_command(self, audio: list[bytes], said_more: bool = False) -> None:
+        """Stage 2. `audio` is what the wake recognizer heard so far (empty after a clap).
+        "hey mini, what time is it" in one go (`said_more`): the command is in it, so just read on.
+        Only "hey mini": answer ("Yes, sir?") or beep, then listen for the command.
         If nothing usable comes, ask once to say it again and listen once more."""
-        self.mac.beep()
-        if not audio:                # after a clap: drop the greeting we just spoke. After the wake
-            with self.q.mutex:       # word keep everything: you may already be saying the command.
-                self.q.queue.clear()
+        if not said_more:
+            if self.cfg["listen"].get("reply", "speak") == "speak":
+                with self.speak_lock:
+                    self.mac.say_quick(random.choice(self.replies()))
+                audio = []           # it was only the wake phrase
+            else:
+                self.mac.beep()      # short: you may already be talking, so keep the wake audio
+            if not audio:
+                with self.q.mutex:   # don't hear ourselves (or the greeting after a clap)
+                    self.q.queue.clear()
         if text := self.hear(audio):
             return self.handle(text)
         self.say("Sorry, could you say that again?")
