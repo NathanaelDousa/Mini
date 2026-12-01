@@ -126,3 +126,20 @@ macOS gives Speech Recognition permission per app; nothing stays loaded in Mini.
 Off by default (it asks for a permission); Settings → Listening switches it on.
 Not compared yet, because they need a download first (asked, not done): Vosk
 `vosk-model-en-us-0.22-lgraph` and Whisper tiny.en/base.en.
+
+### Phases 2–9
+- **2** `GET /health` + Health card (Settings), `GET /setup` + first-run wizard (mic level, clap
+  meter, wake word confidence, your name). `POST /open` opens System Settings panes only.
+- **3** `ui/Calls.swift` (CoreAudio per-process "using the mic", macOS 14+): a call app using the
+  mic rests the wake word. Seen working on a real WhatsApp call during the tests. Zoom, Teams,
+  FaceTime, Discord and Slack are matched by bundle id but not tried live.
+- **4** Usage per day in `state.json` (30 days), `[ai.prices]` for the estimate, Usage card.
+- **5** "what can you do?" (≈40 words) + Commands page, from one table (`commands.HELP`).
+- **6** `mini/skills/`: weather, music, volume, time, disk. Same grammar; 3 of 1,351 test
+  sentences parse differently (all edge cases, listed in the commit).
+- **7** "undo that" / Undo button: apps opened/closed, volume and mute, a mode's apps.
+- **8** `./run.sh --update`, `packaging/mini.rb` (draft), numbered install steps in the README.
+- **9** `.github/workflows/test.yml`: both suites on `macos-latest`, the Vosk model cached.
+  Both test files now use a fixed list of apps, so results don't depend on what's installed.
+  Not run on GitHub yet (nothing pushed). The voice test needs the `say` voices Daniel and
+  Fred on the runner; if a runner lacks them, that step fails while `test_all.py` still passes.

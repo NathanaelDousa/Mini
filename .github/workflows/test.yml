@@ -1,0 +1,36 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-latest          # Apple Silicon: Mini is macOS-only (say, osascript, Swift helpers)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: |
+          python -m venv .venv
+          ./.venv/bin/pip install -r requirements.txt
+
+      - name: Plain checks (no microphone needed)
+        run: ./.venv/bin/python tests/test_all.py
+
+      # The voice test needs the small Vosk model (~40 MB, the same one ./install.sh gets).
+      # Cached, so it's downloaded once, not on every run.
+      - uses: actions/cache@v4
+        id: model
+        with:
+          path: models/vosk-model-small-en-us-0.15
+          key: vosk-model-small-en-us-0.15
+      - if: steps.model.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p models
+          curl -sSL -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          unzip -q model.zip -d models && rm model.zip
+      - name: Voice loop (macOS speech into a fake microphone)
+        run: ./.venv/bin/python tests/test_voice.py

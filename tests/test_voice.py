@@ -20,6 +20,11 @@ from mini.main import ROOT, Assistant, load_config
 # Tests must never write the real state.json (chart, recent activity, disk warning).
 _real_save_state = Assistant.save_state
 Assistant.save_state = lambda self, **changes: self.state.update(changes)
+# The same apps on every Mac (and on CI): what's installed here mustn't change the results.
+from mini.apps import AppIndex
+INSTALLED = ["Adobe Photoshop 2026", "Adobe Premiere Pro 2026", "Visual Studio Code", "Brave Browser", "Spotify",
+             "Finder", "Terminal", "Docker", "Safari", "Elgato Stream Deck"]
+AppIndex.from_system = classmethod(lambda cls, aliases=None: cls(INSTALLED, aliases))
 from mini.reminders import parse_reminder
 from mini import menus
 
