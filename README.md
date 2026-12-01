@@ -70,6 +70,7 @@ Clap, talk and type for a bit. If claps are missed, lower `threshold` (loudness)
 Off by default, so HOMEBASE stays offline. Turn it on with `ai = true` in `[features]`. Then:
 
 - **"hey mini, ask how many frames is three seconds at 24 fps"** gets a short spoken answer
+- **"hey mini, let's talk"** starts a conversation: ask follow-up questions without saying "hey mini" again, end with "thanks", "that's all" or by staying quiet. Commands still work in between ("pause the music" runs locally, no tokens). Each turn sends only a short prompt and the last few turns (roughly 150–500 tokens in, under 150 out), not the full command list. The conversation stays in memory and is forgotten when it ends or after 2 idle minutes; the token count per turn is printed in the log
 - anything HOMEBASE doesn't understand goes to the AI too. It can answer, or pick one of HOMEBASE's own commands (e.g. "I can't hear anything" → volume up). It can **never** run goodnight or your commands with `run`, and it can't do anything you couldn't say yourself.
 
 Supported: **Claude**, **ChatGPT** and **DeepSeek** (Ollama, free and local, is coming). They're tried in the order of `[ai] providers`. Add an API key once; it's stored in the macOS Keychain, not in `config.toml`:

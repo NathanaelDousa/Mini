@@ -19,6 +19,7 @@ volume up|volume down|turn it up|turn it down|louder|quieter|mute|unmute|un mute
 go to sleep|screen off|lock|lock the screen|lock screen
 goodnight|good night|night mode|close everything|shut everything down|shut down|shutdown
 never mind|cancel|nothing|hello|hi|thanks|thank you
+let's talk|let's chat|talk to me|conversation mode|that's all|that's it|bye|goodbye|stop talking
 yes|yes please|confirm|do it|no|no thanks
 save|save as|undo|redo|copy|paste|cut|select all|find|print|duplicate|new tab|close tab|new window|close window|new folder|zoom in|zoom out|enter full screen|minimize|reload page|show all tabs|bold|italic|underline
 next|next song|next track|skip|skip this song|previous song|previous track|last song
@@ -105,7 +106,10 @@ def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
 
     if t in {"yes", "yes please", "confirm", "do it", "yeah", "yep"}:
         return Intent("yes")
-    if t in {"nevermind", "never mind", "cancel", "nothing", "no", "no thanks"}:
+    if t in {"let s talk", "let s chat", "lets talk", "lets chat", "talk to me", "conversation mode"}:
+        return Intent("talk")              # a conversation with the AI (main.py)
+    if t in {"nevermind", "never mind", "cancel", "nothing", "no", "no thanks",
+             "that s all", "that s it", "bye", "goodbye", "stop talking"}:
         return Intent("cancel")
     if t in {"goodnight", "good night", "night mode", "close everything", "shut everything down",
              "shut it all down", "goodnight mode", "good night mode", "shut down", "shutdown"}:
