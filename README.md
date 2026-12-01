@@ -1,4 +1,4 @@
-# <img src="assets/homebase-logo.png" alt="" width="36" height="36" align="left"> Mini
+# <img src="assets/homebase-logo.png" alt="" width="36" height="36" align="texttop"> Mini
 
 ![Your Mac, hands-free. A voice prompt reads “Hey Mini, edit mode”](assets/homebase-banner.webp)
 
