@@ -1,4 +1,6 @@
-# HOMEBASE
+# <img src="assets/homebase-logo.png" alt="" width="36" height="36" align="middle"> HOMEBASE
+
+![Your Mac, hands-free. A voice prompt reads “Hey Mini, edit mode”](assets/homebase-banner.webp)
 
 **An offline-first voice and clap assistant for macOS.** Say “Hey Mini, edit mode” to open your editing apps, ask for a reminder while you work, or clap twice to wake your display. HOMEBASE recognizes speech on your Mac and runs everyday commands without an account or a cloud AI service.
 
