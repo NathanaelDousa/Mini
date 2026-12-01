@@ -40,9 +40,9 @@ def sentences(text: str) -> list[str]:
 
 
 class KokoroVoice:
-    """Talks to a separate worker process (python -m homebase.kokoro) that holds the model.
+    """Talks to a separate worker process (python -m mini.kokoro) that holds the model.
     The worker quits `keep_seconds` after its last sentence, and macOS gets all of its memory
-    back: inside HOMEBASE's own process the ~300 MB would stay claimed (measured)."""
+    back: inside Mini's own process the ~300 MB would stay claimed (measured)."""
 
     def __init__(self, folder: Path, voice: str = "af_heart", speed: float = 1.0, keep_seconds: float = 120):
         self.folder, self.voice, self.speed, self.keep = folder, voice, speed, keep_seconds
@@ -58,7 +58,7 @@ class KokoroVoice:
     def _start(self) -> None:
         if self._worker is None or self._worker.poll() is not None:
             self._worker = subprocess.Popen(
-                [sys.executable, "-m", "homebase.kokoro", str(self.folder), str(self.keep)],
+                [sys.executable, "-m", "mini.kokoro", str(self.folder), str(self.keep)],
                 cwd=Path(__file__).resolve().parent.parent, text=True,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
@@ -119,7 +119,7 @@ def worker(folder: Path, keep: float) -> None:
     while select.select([sys.stdin], [], [], keep)[0]:
         line = sys.stdin.readline()
         if not line:
-            return                                    # HOMEBASE quit
+            return                                    # Mini quit
         try:
             r = json.loads(line)
             parts = [model.create(s, voice=r["voice"], speed=r["speed"], lang=r["lang"]) for s in sentences(r["text"])]

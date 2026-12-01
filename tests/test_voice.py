@@ -1,4 +1,4 @@
-"""End-to-end voice test: macOS `say` speaks into a fake microphone, HOMEBASE's real listening
+"""End-to-end voice test: macOS `say` speaks into a fake microphone, Mini's real listening
 loop (wake word -> command) runs on it. Needs macOS and the speech model (./install.sh).
 
   python3 tests/test_voice.py          (via ./.venv/bin/python)
@@ -15,13 +15,13 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from homebase.main import ROOT, Assistant, load_config
+from mini.main import ROOT, Assistant, load_config
 
 # Tests must never write the real state.json (chart, recent activity, disk warning).
 _real_save_state = Assistant.save_state
 Assistant.save_state = lambda self, **changes: self.state.update(changes)
-from homebase.reminders import parse_reminder
-from homebase import menus
+from mini.reminders import parse_reminder
+from mini import menus
 
 # The app in front, faked: Photoshop-like menus (the real ones need Accessibility permission).
 MENUS = [["Photoshop", "Settings…", "Export..."], ["File", "Save"], ["File", "Export", "Quick Export as PNG"],
@@ -48,7 +48,7 @@ def silence(seconds: float) -> np.ndarray:
 
 
 def run(*parts, ai_on: bool = False, wait: float = 8, settle: float = 1.5) -> list[str]:
-    """Play the parts into HOMEBASE's main loop; return the commands it handled."""
+    """Play the parts into Mini's main loop; return the commands it handled."""
     audio = np.concatenate([silence(0.5), *parts, silence(2.5)])
     handled, done = [], threading.Event()
 

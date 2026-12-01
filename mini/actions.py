@@ -83,7 +83,7 @@ class Mac:
         # Named after what it says and how, so a restart reuses it.
         how = (text, self.voice, self.rate, str(self.piper_model), self.kokoro and (self.kokoro.voice, self.kokoro.speed))
         name = hashlib.sha1(repr(how).encode()).hexdigest()[:16]
-        path = Path(tempfile.gettempdir()) / f"homebase-{name}.{'wav' if self.piper_model or self.kokoro else 'aiff'}"
+        path = Path(tempfile.gettempdir()) / f"mini-{name}.{'wav' if self.piper_model or self.kokoro else 'aiff'}"
         if path.exists():
             return path
         try:

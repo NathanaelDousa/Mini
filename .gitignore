@@ -2,11 +2,11 @@
 models/
 reminders.json
 reminders.tmp
-homebase.log
+mini.log
 __pycache__/
 .DS_Store
 config.local.toml
-HOMEBASE.app/
+Mini.app/
 state.json
 state.tmp
 bin/

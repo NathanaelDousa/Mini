@@ -1,6 +1,6 @@
-"""Optional AI brain: questions ("ask ...") and anything HOMEBASE didn't understand.
+"""Optional AI brain: questions ("ask ...") and anything Mini didn't understand.
 
-The AI gets what you said plus the commands HOMEBASE knows, and replies with JSON:
+The AI gets what you said plus the commands Mini knows, and replies with JSON:
     {"command": "pause the music", "answer": ""}   or   {"command": "", "answer": "Seventy-two."}
 main.py only runs a command after checking it against that list, so the AI can't do
 anything you couldn't say yourself (and never goodnight or your `run` commands).
@@ -31,19 +31,23 @@ SCHEMA = {
 
 
 def keychain_service(provider: str) -> str:
-    return f"homebase-{provider}"
+    return f"mini-{provider}"
 
 
 def api_key(provider: str) -> str:
     """Environment variable first, then the macOS Keychain. "" if there is none."""
     if os.environ.get(ENV_KEYS.get(provider, "")):
         return os.environ[ENV_KEYS[provider]]
-    try:
-        out = subprocess.run(["security", "find-generic-password", "-s", keychain_service(provider), "-w"],
-                             capture_output=True, text=True, timeout=5)
-        return out.stdout.strip() if out.returncode == 0 else ""
-    except (OSError, subprocess.TimeoutExpired):   # not a Mac
-        return ""
+    # Before the rename, keys were saved as "homebase-<provider>": still read those.
+    for service in (keychain_service(provider), f"homebase-{provider}"):
+        try:
+            out = subprocess.run(["security", "find-generic-password", "-s", service, "-w"],
+                                 capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):   # not a Mac
+            return ""
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    return ""
 
 
 def store_key(provider: str, key: str) -> None:
@@ -53,7 +57,7 @@ def store_key(provider: str, key: str) -> None:
         raise ValueError("unknown provider")
     if not 10 <= len(key) <= 300 or any(c.isspace() or c in "\"'\\" for c in key):
         raise ValueError("that doesn't look like an API key")
-    cmd = f'add-generic-password -U -a homebase -s {keychain_service(provider)} -w "{key}"\n'
+    cmd = f'add-generic-password -U -a mini -s {keychain_service(provider)} -w "{key}"\n'
     out = subprocess.run(["security", "-i"], input=cmd, capture_output=True, text=True, timeout=10)
     if out.returncode != 0 or out.stderr.strip():
         raise ValueError("the Keychain didn't accept it")

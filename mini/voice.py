@@ -4,7 +4,7 @@ This file decides *what was said*; main.py decides what to do with it.
 
 Two recognizers do the work:
   - a tiny one that only knows the wake phrase, fed all day (about 1% of one CPU core)
-  - a command one whose grammar is every sentence HOMEBASE understands (whole sentences are far
+  - a command one whose grammar is every sentence Mini understands (whole sentences are far
     more accurate than loose words), used only after the wake phrase or a "listen" clap.
 Speech that isn't a known sentence (a question for the AI, a reminder message) is re-read by a
 third, grammar-free recognizer.
@@ -138,7 +138,7 @@ class Voice:
 
     def heard_command(self, raw: str) -> str:
         """A recognizer result -> the command, "" (nothing yet: silence or only the wake phrase),
-        or "[unk]" (you said something, but not a command HOMEBASE knows)."""
+        or "[unk]" (you said something, but not a command Mini knows)."""
         if text := self.strip_wake(raw):
             if not self.grammar:              # free listening: take it as it is
                 return text

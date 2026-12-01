@@ -1,5 +1,5 @@
 #!/bin/bash
-# HOMEBASE installer for macOS (Apple Silicon). Run once:
+# Mini installer for macOS (Apple Silicon). Run once:
 #   ./install.sh [--terminal | --ui] [--kokoro] [--claude]
 set -e
 cd "$(dirname "$0")"
@@ -10,7 +10,7 @@ UI=""
 [[ " $* " == *" --terminal "* ]] && UI=no
 if [ -z "$UI" ]; then
   if [ -t 0 ]; then
-    echo "How do you want to use HOMEBASE?"
+    echo "How do you want to use Mini?"
     echo "  [u] with a menu bar icon + web panel (~12 MB extra RAM)"
     echo "  [t] terminal only (lightest)"
     read -r -p "Choose u or t [u]: " answer
@@ -77,5 +77,5 @@ echo
 echo "✅ Installed! Next steps:"
 echo "   1. ./run.sh --calibrate    (clap, talk and type: shows what counts as a clap)"
 echo "   2. ./run.sh                (macOS will ask for microphone access: allow it)"
-[ "$UI" = yes ] && echo "      open HOMEBASE.app        (menu bar icon; the web panel is at http://127.0.0.1:8765)"
+[ "$UI" = yes ] && echo "      open Mini.app        (menu bar icon; the web panel is at http://127.0.0.1:8765)"
 echo "   3. ./autostart.sh on       (start automatically when you log in)"

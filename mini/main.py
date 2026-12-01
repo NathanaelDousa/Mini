@@ -1,4 +1,4 @@
-"""HOMEBASE — "hey mini, <command>". Clap twice to wake the Mac; "hey mini, shut down" for goodnight.
+"""Mini — "hey mini, <command>". Clap twice to wake the Mac; "hey mini, shut down" for goodnight.
 
   ./run.sh               normal mode
   ./run.sh --calibrate   shows live loudness so you can tune the clap threshold
@@ -96,7 +96,7 @@ class Assistant:
         self.last_active = 0.0
         self.paused = False                      # microphone off (menu bar / panel)
         self.recent = collections.deque(maxlen=12)   # what was heard and said, for the UIs
-        # Small things worth keeping across restarts (saving settings restarts HOMEBASE):
+        # Small things worth keeping across restarts (saving settings restarts Mini):
         # today's activity chart and the day the disk warning was given.
         self.state_path = ROOT / "state.json"
         try:
@@ -251,7 +251,7 @@ class Assistant:
         HTTP reply has gone out."""
         def again():
             sys.stdout.flush()
-            os.execv(sys.executable, [sys.executable, "-u", "-m", "homebase", *sys.argv[1:]])
+            os.execv(sys.executable, [sys.executable, "-u", "-m", "mini", *sys.argv[1:]])
         threading.Timer(0.5, again).start()
 
     def set_paused(self, paused: bool) -> None:
@@ -672,7 +672,7 @@ class Assistant:
         if reply["command"] and self.ai_command_ok(reply["command"]):
             t["history"].append({"role": "assistant", "content": f"(did: {reply['command']})"})
             self.handle_unlocked(reply["command"])
-        elif reply["command"]:                     # wants to act, but not in words HOMEBASE knows:
+        elif reply["command"]:                     # wants to act, but not in words Mini knows:
             t["history"].pop()                     # ask once more with the full command list
             self.ask_ai(text)
         elif reply["answer"]:
@@ -692,7 +692,7 @@ class Assistant:
             try:
                 server.start(self, host, port, h.get("token", ""))
                 print(f"HTTP: POST http://{server.client_host(host)}:{port}/do")
-            except OSError as e:            # e.g. HOMEBASE already running and using the port
+            except OSError as e:            # e.g. Mini already running and using the port
                 print(f"HTTP endpoint not started ({e.strerror}).")
 
     # ── reminders ──
@@ -739,7 +739,7 @@ class Assistant:
             if self.on("schedule"):
                 for e in due_entries(self.cfg.get("schedule", []), datetime.now(), fired):
                     if e.get("say"):
-                        self.ring("HOMEBASE", e["say"], e["say"])
+                        self.ring("Mini", e["say"], e["say"])
                     if e.get("do"):
                         self.handle(e["do"])
             if exports:
@@ -1001,7 +1001,7 @@ class Assistant:
                             c["cooldown"], c.get("min_sharpness", 0.3))
 
     def safely(self, fn, *args) -> None:
-        """One command going wrong shouldn't stop HOMEBASE listening."""
+        """One command going wrong shouldn't stop Mini listening."""
         try:
             fn(*args)
         except Exception:
@@ -1151,7 +1151,7 @@ def mics() -> list[str]:
 
 
 def cli() -> None:
-    ap = argparse.ArgumentParser(description="HOMEBASE voice assistant")
+    ap = argparse.ArgumentParser(description="Mini voice assistant")
     ap.add_argument("--calibrate", action="store_true")
     ap.add_argument("--type", action="store_true")
     ap.add_argument("--apps", action="store_true")
@@ -1165,15 +1165,15 @@ def cli() -> None:
         print(f"Paste your {args.set_key} API key when asked (input is hidden). It goes into the macOS "
               "Keychain, not into config.toml.")
         # -w as the last option makes `security` prompt for it itself, so the key never passes through us.
-        sys.exit(subprocess.run(["security", "add-generic-password", "-U", "-a", "homebase",
+        sys.exit(subprocess.run(["security", "add-generic-password", "-U", "-a", "mini",
                                  "-s", ai.keychain_service(args.set_key), "-w"]).returncode)
     cfg = load_config()
     if args.do and not args.dry_run:
         try:
-            print(send(cfg, args.do))       # the running HOMEBASE does it (it owns the reminders)
+            print(send(cfg, args.do))       # the running Mini does it (it owns the reminders)
             return
         except urllib.error.HTTPError as e:
-            sys.exit(f"HOMEBASE said {e.code}: {e.read().decode()}")
+            sys.exit(f"Mini said {e.code}: {e.read().decode()}")
         except urllib.error.URLError:
             pass                            # not running: do it ourselves below
     a = Assistant(cfg, dry_run=args.dry_run)
@@ -1197,12 +1197,12 @@ def cli() -> None:
 
 
 def send(cfg: dict, text: str) -> dict:
-    """Send a command to the running HOMEBASE over HTTP."""
+    """Send a command to the running Mini over HTTP."""
     h = cfg.get("http", {})
     host = server.client_host(h.get("host", "127.0.0.1"))
     url = f"http://{f'[{host}]' if ':' in host else host}:{h.get('port', 8765)}/do"
     req = urllib.request.Request(url, data=json.dumps({"text": text}).encode(), headers={
-        "Content-Type": "application/json", "X-Homebase-Token": h.get("token", "")})
+        "Content-Type": "application/json", "X-Mini-Token": h.get("token", "")})
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.load(r)
 

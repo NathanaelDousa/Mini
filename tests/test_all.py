@@ -7,15 +7,15 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from homebase.apps import AppIndex
-from homebase.clap import ClapDetector
-from homebase.commands import grammar_phrases, parse, snap
-from homebase.main import Assistant, load_config
+from mini.apps import AppIndex
+from mini.clap import ClapDetector
+from mini.commands import grammar_phrases, parse, snap
+from mini.main import Assistant, load_config
 
 # Tests must never write the real state.json (chart, recent activity, disk warning).
 _real_save_state = Assistant.save_state
 Assistant.save_state = lambda self, **changes: self.state.update(changes)
-from homebase.reminders import Reminder, ReminderStore, parse_reminder
+from mini.reminders import Reminder, ReminderStore, parse_reminder
 
 fails = 0
 
@@ -147,8 +147,8 @@ import socket
 import urllib.error
 import urllib.request
 
-from homebase import server
-from homebase.main import send
+from mini import server
+from mini.main import send
 
 
 def post(port, body, headers):
@@ -184,19 +184,19 @@ code, body = get(port, "/status")
 st = json.loads(body)
 check("http: status lists commands and what was just heard",
       (code, "work" in [c["name"] for c in st["commands"]], st["recent"][-1].get("said") is not None), (200, True, True))
-check("http: panel page is served", (get(port, "/")[0], b"<title>HOMEBASE</title>" in get(port, "/")[1]), (200, True))
+check("http: panel page is served", (get(port, "/")[0], b"<title>Mini</title>" in get(port, "/")[1]), (200, True))
 check("http: status refuses foreign Host", get(port, "/status", {"Host": "evil.com"})[0], 403)
 req = urllib.request.Request(f"http://127.0.0.1:{port}/pause", data=b'{"paused": true}', headers=JSON)
 urllib.request.urlopen(req).read()
 check("http: pause turns the mic off", (a.paused, json.loads(get(port, "/status")[1])["paused"]), (True, True))
 a.set_paused(False)
-check("--do sends to the running HOMEBASE", send({"http": {"port": port}}, "chill")["target"], "chill")
+check("--do sends to the running Mini", send({"http": {"port": port}}, "chill")["target"], "chill")
 srv.shutdown()
 
 srv = server.start(a, port=0, token="s3cret")
 port = srv.server_address[1]
 check("http: token required when set", post(port, b'{"text": "chill"}', JSON)[0], 401)
-check("http: right token works", post(port, b'{"text": "chill"}', {**JSON, "X-Homebase-Token": "s3cret"})[0], 200)
+check("http: right token works", post(port, b'{"text": "chill"}', {**JSON, "X-Mini-Token": "s3cret"})[0], 200)
 check("http: status needs the token too", get(port, "/status")[0], 401)
 check("http: the panel page itself doesn't", get(port, "/")[0], 200)
 check("http: panel opens with ?token=... (for other devices)", get(port, "/?token=s3cret")[0], 200)
@@ -211,9 +211,9 @@ except SystemExit:
 from datetime import timedelta
 import os
 
-from homebase.exports import ExportWatcher, spoken_name
-from homebase.projects import create_project
-from homebase.schedule import due_entries
+from mini.exports import ExportWatcher, spoken_name
+from mini.projects import create_project
+from mini.schedule import due_entries
 
 for text, action, target in [
     ("next song", "music", "next"), ("skip", "music", "next"), ("previous track", "music", "previous"),
@@ -279,7 +279,7 @@ b.check_disk()
 check("disk: re-arms after space is freed", b.state.get("disk_warned_on"), "")
 
 # ── voices ──
-from homebase.actions import Mac
+from mini.actions import Mac
 m = Mac("Daniel", dry_run=False, rate=160, piper_model="/nonexistent/voice.onnx")
 said = []
 m._run = lambda *cmd, wait=True: said.append(cmd)
@@ -289,7 +289,7 @@ check("broken Piper falls back to say (with rate)", said, [("say", "-v", "Daniel
 # ── AI (fake providers, no network) ──
 import http.server
 
-from homebase import ai
+from mini import ai
 
 check("parse 'ask ...'", parse("ask how many frames is three seconds", PHRASES).action, "ask")
 check("unknown text is a fallback guess", parse("how tall is the eiffel tower", PHRASES).fallback, True)
@@ -364,7 +364,7 @@ for text in ["let's go into chill mode", "switch to work mode", "turn on edit mo
     check(f"mode said naturally: {text!r}", parse(text, a.phrases).action, "custom")
 
 # ── conversation ("let's talk"): small history, short prompt, same safety ──
-from homebase import main as hb
+from mini import main as hb
 calls = []
 def fake_ask(reply):
     return lambda c, s, msgs, n=300: calls.append((s, [dict(m) for m in msgs] if isinstance(msgs, list) else msgs, n)) or reply
@@ -427,7 +427,7 @@ a.handle("why is the sky blue")
 check("talk: no AI reachable -> says so and ends", (said, a.talk), (["Sorry, I couldn't reach the AI, so I can't talk right now."], None))
 
 # ── control inside apps: menus of the app in front, Apple Shortcuts ──
-from homebase import menus, settings
+from mini import menus, settings
 ITEMS = [["Premiere Pro", "Settings…", "Export..."], ["File", "Save"], ["File", "Export", "Media…"],
          ["File", "Export", "Captions…"], ["File", "Export", "Quick Export as PNG"], ["Edit", "Delete"], ["Edit", "Select All"],
          ["Clip", "Speed/Duration…"], ["File", "Close Project"]]
@@ -555,7 +555,7 @@ api.shutdown()
 # ── settings from the panel ──
 import tomllib
 
-from homebase import settings
+from mini import settings
 
 def refused(changes, rules=settings.EDITABLE):
     try:
@@ -621,7 +621,7 @@ except urllib.error.HTTPError as e:
 srv.shutdown()
 
 # ── activity survives a restart ──
-import homebase.main as hm
+import mini.main as hm
 fresh_cfg, old_root = load_config(), hm.ROOT
 with tempfile.TemporaryDirectory() as d:
     hm.ROOT = Path(d)                                         # state.json and reminders go here
@@ -642,7 +642,7 @@ with tempfile.TemporaryDirectory() as d:
         Assistant.save_state = lambda self, **changes: self.state.update(changes)
 
 # ── traffic and places (Apple Maps faked: no network) ──
-from homebase import maps
+from mini import maps
 
 for text, action, target in [
     ("how's the traffic to work", "traffic", "work"), ("how long to get home", "traffic", "home"),
@@ -715,7 +715,7 @@ km = Mac("Daniel", dry_run=False, kokoro=Broken())
 km._run = lambda *cmd, **_: spoken.append(cmd)
 km.say("hello")
 check("voice: Kokoro broken -> still speaks (backup)", spoken[0][:3], ("say", "-v", "Daniel"))
-from homebase import kokoro
+from mini import kokoro
 KDIR = Path(__file__).resolve().parent.parent / "models/kokoro"
 if kokoro.installed(KDIR):                              # the realistic voice runs in its own process
     import os as _os, tempfile as _tf, time
@@ -734,7 +734,7 @@ for text, want in [("what's the weather and close photoshop", ["what's the weath
     check(f"several commands: {text!r}", m.split_commands(text), want)
 
 # ── weather (Open-Meteo faked) ──
-from homebase import weather
+from mini import weather
 DATA = {"current": {"temperature_2m": 6.4, "weather_code": 3},
         "daily": {"temperature_2m_min": [3.2, 5], "temperature_2m_max": [8.6, 7], "precipitation_probability_max": [60, 82],
                   "weather_code": [61, 63]}}
@@ -756,7 +756,7 @@ check(f"AI prompt: {len(small)} chars for small talk, under 2000", len(small) < 
 check("settings: home and work can be set", settings.check({"places": {"home": "Damrak 1"}}), {"places": {"home": "Damrak 1"}})
 
 # ── modes put each app on its screen ──
-from homebase import helpers
+from mini import helpers
 modes = settings.check_commands({"edit": {"open": ["Spotify", "Adobe Premiere Pro"], "screens": {"Spotify": 2, "Adobe Premiere Pro": 1}}},
                                 {}, apps)
 check("screens: saved per app", modes["edit"]["screens"], {"Spotify": 2, "Adobe Premiere Pro": 1})

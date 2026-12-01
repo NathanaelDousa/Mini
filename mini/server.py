@@ -48,8 +48,8 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
             if host in LOCAL and self.headers.get("Host", "").rsplit(":", 1)[0].strip("[]") not in LOCAL:
                 self.reply(403, {"error": "bad Host"})
                 return True
-            if api and token and not hmac.compare_digest(self.headers.get("X-Homebase-Token", ""), token):
-                self.reply(401, {"error": "bad or missing X-Homebase-Token"})
+            if api and token and not hmac.compare_digest(self.headers.get("X-Mini-Token", ""), token):
+                self.reply(401, {"error": "bad or missing X-Mini-Token"})
                 return True
             return False
 

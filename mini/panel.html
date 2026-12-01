@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HOMEBASE</title>
+<title>Mini</title>
 <!-- One file: no frameworks, no web fonts, nothing loaded from the internet. -->
 <style>
   :root {
@@ -297,7 +297,7 @@
 
 <div class="page">
   <header class="top">
-    <a class="logo" href="#dashboard" aria-label="HOMEBASE"><svg><use href="#i-logo"/></svg></a>
+    <a class="logo" href="#dashboard" aria-label="Mini"><svg><use href="#i-logo"/></svg></a>
     <nav aria-label="Sections">
       <a href="#dashboard">Dashboard</a><a href="#modes">Modes</a><a href="#reminders">Reminders</a><a href="#activity">Activity</a><a href="#settings">Settings</a>
     </nav>
@@ -310,7 +310,7 @@
   <main class="board" id="board" data-view="dashboard">
     <section class="hello" style="view-transition-name:hello">
       <div>
-        <p id="sub">Connecting to HOMEBASE…</p>
+        <p id="sub">Connecting to Mini…</p>
         <h1 id="title"><a href="#settings" id="greeting" title="Change your name in Settings">Welcome back!</a></h1>
       </div>
       <button class="cta" data-open-command data-show="dashboard activity"><svg><use href="#i-cmd"/></svg>Type a command</button>
@@ -363,7 +363,7 @@
       <section class="tiles" id="tiles" aria-label="Modes and controls" data-show="dashboard modes" style="view-transition-name:card-tiles"></section>
       <form class="card" id="modeForm" autocomplete="off" data-show="modes" style="view-transition-name:card-modeform">
         <h2 id="modeFormTitle">New mode</h2>
-        <p class="note">Saving restarts HOMEBASE so it starts listening for the new words.</p>
+        <p class="note">Saving restarts Mini so it starts listening for the new words.</p>
         <label class="field"><span>Name: you say “<i id="modeSay">…</i> mode”</span>
           <input id="mName" required pattern="[a-z][a-z0-9 ]{0,29}" placeholder="late night" title="lowercase letters, numbers and spaces"></label>
         <label class="field"><span>Also listen for (comma separated)</span><input id="mPhrases" placeholder="let's edit, edit time"></label>
@@ -399,7 +399,7 @@
           <label class="field"><span>Assistant's name</span><input id="sName" maxlength="30" required></label>
         </section>
         <section class="card">
-          <h2>Voice</h2><p class="note">How HOMEBASE sounds.</p>
+          <h2>Voice</h2><p class="note">How Mini sounds.</p>
           <div class="voices" id="sVoices">
             <div class="vrow" data-tts="piper">
               <div class="who"><b>Light voice</b><small id="vPiperNote">Piper · quick and light: uses no memory between sentences</small></div>
@@ -442,9 +442,9 @@
         <section class="card wide">
           <h2>AI</h2><p class="note">Providers are tried top to bottom. Only the text of what you said is sent, never audio.
             "Hey mini, let's talk" starts a conversation: it uses the AI, so each turn costs tokens (a few hundred, kept small on purpose). Say "thanks" or stay quiet to end it.</p>
-          <label class="switch"><span><b>Use AI</b><small>Off keeps HOMEBASE fully offline.</small></span><input type="checkbox" id="sAi"></label>
+          <label class="switch"><span><b>Use AI</b><small>Off keeps Mini fully offline.</small></span><input type="checkbox" id="sAi"></label>
           <label class="field"><span>What goes to the AI</span><select id="sAiMode">
-            <option value="fallback">Questions, and what HOMEBASE doesn't understand</option>
+            <option value="fallback">Questions, and what Mini doesn't understand</option>
             <option value="always">Everything (smarter, a second or two slower)</option></select></label>
           <div id="sProviders"></div>
         </section>
@@ -454,7 +454,7 @@
     </div>
   </main>
 </div>
-<div class="restarting" id="restarting" hidden role="status">Restarting HOMEBASE…</div>
+<div class="restarting" id="restarting" hidden role="status">Restarting Mini…</div>
 
 <dialog id="command">
   <h2>Type a command</h2>
@@ -468,8 +468,8 @@
 <script>
   // ?token=... once (for use from another device); kept in this browser afterwards.
   const params = new URLSearchParams(location.search);
-  if (params.get("token")) { localStorage.homebaseToken = params.get("token"); history.replaceState(null, "", "/"); }
-  const headers = { "Content-Type": "application/json", "X-Homebase-Token": localStorage.homebaseToken || "" };
+  if (params.get("token")) { localStorage.miniToken = params.get("token"); history.replaceState(null, "", "/"); }
+  const headers = { "Content-Type": "application/json", "X-Mini-Token": localStorage.miniToken || "" };
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   // Redraw only when something changed: keeps keyboard focus and hover put between 2-second updates.
@@ -534,7 +534,7 @@
   }
 
   function renderActivity(s, el = $("items"), limit = 6) {
-    // Pair each thing heard with what HOMEBASE said back.
+    // Pair each thing heard with what Mini said back.
     const rows = [];
     for (const r of s.recent) {
       if (r.heard) rows.push({ ...r, said: "" });
@@ -617,7 +617,7 @@
   async function refresh() {
     let s;
     try { s = await (await fetch("/status", { headers })).json(); }
-    catch {                                  // only a failed request means HOMEBASE is down
+    catch {                                  // only a failed request means Mini is down
       state = null;
       heading(null);
       $("micState").textContent = "Offline";
@@ -653,8 +653,8 @@
   const HEADS = {
     modes: ["Say “work mode”, or tap one to change it. Each opens your apps and says a line.", "Modes"],
     reminders: ["They ring with a sound, a notification and a spoken line, and survive a restart.", "Reminders"],
-    activity: ["What HOMEBASE heard and did lately.", "Activity"],
-    settings: ["Saved on this Mac. HOMEBASE restarts for a moment to use them.", "Settings"],
+    activity: ["What Mini heard and did lately.", "Activity"],
+    settings: ["Saved on this Mac. Mini restarts for a moment to use them.", "Settings"],
   };
   let view = "dashboard";
   async function route() {
@@ -683,7 +683,7 @@
       $("title")._html = null;                        // so the greeting is drawn again on the dashboard
       return;
     }
-    if (!s) { $("sub").textContent = "HOMEBASE isn't running. Start it with ./run.sh, or from the menu bar icon."; return; }
+    if (!s) { $("sub").textContent = "Mini isn't running. Start it with ./run.sh, or from the menu bar icon."; return; }
     const on = s.listening && !s.paused;
     $("sub").textContent = s.paused ? `${s.name}'s microphone is off.`
       : on ? (s.wake ? `${s.name} is listening for “${s.wake}”.` : `${s.name} is listening for claps.`)
@@ -701,7 +701,7 @@
     msgEl.textContent = "Saving…"; msgEl.classList.remove("bad");
     let res;
     try { res = await fetch("/settings", { method: "POST", headers, body: JSON.stringify(body) }); }
-    catch { msgEl.textContent = "HOMEBASE isn't running, so nothing was saved."; msgEl.classList.add("bad"); return; }
+    catch { msgEl.textContent = "Mini isn't running, so nothing was saved."; msgEl.classList.add("bad"); return; }
     if (!res.ok) { msgEl.textContent = (await res.json()).error; msgEl.classList.add("bad"); return; }
     msgEl.textContent = "Saved.";
     await waitForRestart();
@@ -721,7 +721,7 @@
   // ── modes ──
   let editing = null, apps = [], shorts = [], screens = {};
   function openMode(name) {
-    if (!conf) { $("mMsg").textContent = "HOMEBASE isn't running, so modes can't be changed."; return; }
+    if (!conf) { $("mMsg").textContent = "Mini isn't running, so modes can't be changed."; return; }
     const names = Object.keys(conf.commands);
     editing = name === "new" ? null : names.includes(name) ? name : names[0] ?? null;
     const c = editing ? conf.commands[editing] : { say: "", open: [], phrases: [], shortcuts: [], screens: {}, run: false };
@@ -753,7 +753,7 @@
     const msg = $("mMsg"); msg.classList.remove("bad");
     let res;
     try { res = await fetch("/windows", { method: "POST", headers, body: JSON.stringify({ apps }) }); }
-    catch { msg.textContent = "HOMEBASE isn't running."; msg.classList.add("bad"); return; }
+    catch { msg.textContent = "Mini isn't running."; msg.classList.add("bad"); return; }
     const r = await res.json();
     if (!res.ok) { msg.textContent = r.error; msg.classList.add("bad"); return; }
     Object.assign(screens, r.apps); chips();
@@ -827,7 +827,7 @@
     const when = remAt ? ($("rTime").value && `at ${$("rTime").value}`) : `in ${Math.max(1, +$("rMinutes").value || 1)} minutes`;
     if (!what || !when) { $("rMsg").textContent = "Fill in what and when."; $("rMsg").classList.add("bad"); return; }
     $("rMsg").textContent = "Adding…"; $("rMsg").classList.remove("bad");
-    await post("/do", { text: `remind me ${when} to ${what}` });     // HOMEBASE confirms out loud first
+    await post("/do", { text: `remind me ${when} to ${what}` });     // Mini confirms out loud first
     $("rWhat").value = ""; $("rMsg").textContent = "Added."; $("rMsg").classList.remove("bad");
   };
 
@@ -850,7 +850,7 @@
     sel.value = current;
   };
   function fillSettings() {
-    if (!conf) { $("sMsg").textContent = "HOMEBASE isn't running, so settings can't be changed."; return; }
+    if (!conf) { $("sMsg").textContent = "Mini isn't running, so settings can't be changed."; return; }
     const v = conf.values, o = conf.options;
     $("sOwner").value = v.assistant.owner || ""; $("sName").value = v.assistant.name || "";
     tts = v.assistant.tts || "auto";

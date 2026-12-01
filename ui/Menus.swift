@@ -1,9 +1,9 @@
-// The front app's menu bar for HOMEBASE: read it, click an item. Built by homebase/helpers.py.
+// The front app's menu bar for Mini: read it, click an item. Built by mini/helpers.py.
 // Needs Accessibility permission (System Settings > Privacy & Security > Accessibility).
 //
-//   homebase-menus list [--ask]              -> {"app": "Safari", "items": [["File", "New Window"], …]}
+//   mini-menus list [--ask]              -> {"app": "Safari", "items": [["File", "New Window"], …]}
 //                                               (--ask: show macOS's permission dialog if it's missing)
-//   homebase-menus click "File" "New Window" -> {"clicked": true}
+//   mini-menus click "File" "New Window" -> {"clicked": true}
 //
 // Only enabled items are listed. Submenus go 3 levels deep (File > Export > Media…).
 

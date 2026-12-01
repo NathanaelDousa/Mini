@@ -1,6 +1,6 @@
-# <img src="assets/homebase-logo.png" alt="" width="36" height="36" align="texttop"> Mini
+# <img src="assets/mini-logo.png" alt="" width="36" height="36" align="texttop"> Mini
 
-![Your Mac, hands-free. A voice prompt reads “Hey Mini, edit mode”](assets/homebase-banner.webp)
+![Your Mac, hands-free. A voice prompt reads “Hey Mini, edit mode”](assets/mini-banner.webp)
 
 **An offline-first voice and clap assistant for macOS.** Say “Hey Mini, edit mode” to open your editing apps, ask for a reminder while you work, or clap twice to wake your display. Mini recognizes speech on your Mac and runs everyday commands without an account or a cloud AI service.
 
@@ -29,7 +29,7 @@ To try a command from the terminal with macOS actions simulated:
 
 ### Menu bar and web panel
 
-If you installed the menu bar app, launch it with `open HOMEBASE.app` while Mini is running. The app shows listening status and gives you quick access to microphone pause, modes, reminders, and typed commands.
+If you installed the menu bar app, launch it with `open Mini.app` while Mini is running. The app shows listening status and gives you quick access to microphone pause, modes, reminders, and typed commands.
 
 Open the [local web panel](http://127.0.0.1:8765) while Mini is running. The panel works with either installation option. Use it to run commands, manage modes and reminders, see recent activity, and change settings. To rebuild the menu bar app, run `./ui/build.sh`.
 
@@ -108,9 +108,9 @@ curl -X POST http://127.0.0.1:8765/do \
   -d '{"text":"what time is it"}'
 ```
 
-The server listens on localhost by default. For access from a trusted private network such as Tailscale, configure `[http].host` and `[http].token` and send the token in the `X-Homebase-Token` header. Set `http = false` under `[features]` to turn off the HTTP server and panel.
+The server listens on localhost by default. For access from a trusted private network such as Tailscale, configure `[http].host` and `[http].token` and send the token in the `X-Mini-Token` header. Set `http = false` under `[features]` to turn off the HTTP server and panel.
 
-Run `./autostart.sh on` to start Mini at login, including the menu bar app if it’s built. Run `./autostart.sh off` to stop it and remove the login entries. When using autostart, check `homebase.log` for startup output.
+Run `./autostart.sh on` to start Mini at login, including the menu bar app if it’s built. Run `./autostart.sh off` to stop it and remove the login entries. When using autostart, check `mini.log` for startup output.
 
 ## Troubleshooting
 
@@ -133,10 +133,10 @@ Issues and pull requests are welcome. After running the installer, run the check
 
 The first suite runs without a microphone or macOS hardware. The voice suite uses macOS speech synthesis, a simulated microphone, and the installed Vosk model to exercise the listening loop.
 
-- [Assistant and CLI](homebase/main.py) dispatch commands and run background checks.
-- [Voice recognition](homebase/voice.py), [clap detection](homebase/clap.py), and the [command parser](homebase/commands.py) turn audio and text into actions.
-- [macOS actions](homebase/actions.py) and [Swift helpers](ui/) handle apps, windows, menus, and Maps.
-- The [HTTP server](homebase/server.py) serves the [web panel](homebase/panel.html) and connects it to the assistant.
+- [Assistant and CLI](mini/main.py) dispatch commands and run background checks.
+- [Voice recognition](mini/voice.py), [clap detection](mini/clap.py), and the [command parser](mini/commands.py) turn audio and text into actions.
+- [macOS actions](mini/actions.py) and [Swift helpers](ui/) handle apps, windows, menus, and Maps.
+- The [HTTP server](mini/server.py) serves the [web panel](mini/panel.html) and connects it to the assistant.
 
 ## License
 

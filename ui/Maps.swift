@@ -1,11 +1,11 @@
-// Apple Maps for HOMEBASE: travel time with live traffic, and places nearby. Free, no API key.
-// Built automatically by homebase/maps.py the first time it's needed. Prints one line of JSON.
+// Apple Maps for Mini: travel time with live traffic, and places nearby. Free, no API key.
+// Built automatically by mini/maps.py the first time it's needed. Prints one line of JSON.
 //
-//   homebase-maps eta  "<from>" "<to>"        -> {"minutes": 22, "usual": 17, "km": 19.4, "via": "A10"}
+//   mini-maps eta  "<from>" "<to>"        -> {"minutes": 22, "usual": 17, "km": 19.4, "via": "A10"}
 //     usual = the same trip at 3 AM (empty roads), so minutes - usual = the delay from traffic
-//   homebase-maps near "<what>" "<around>"    -> [{"name": "Albert Heijn", "km": 0.4, "address": "…"}, …]
-//   homebase-maps where "<address>"           -> {"lat": 52.37, "lon": 4.89}
-//   homebase-maps suggest "<typed>" "<near>"  -> ["Damrak 1, 1012 LG Amsterdam", …]  (as you type an address;
+//   mini-maps near "<what>" "<around>"    -> [{"name": "Albert Heijn", "km": 0.4, "address": "…"}, …]
+//   mini-maps where "<address>"           -> {"lat": 52.37, "lon": 4.89}
+//   mini-maps suggest "<typed>" "<near>"  -> ["Damrak 1, 1012 LG Amsterdam", …]  (as you type an address;
 //                                                <near> may be "": another address to rank results close to it)
 
 import MapKit

@@ -1,8 +1,8 @@
-// Displays and app windows for HOMEBASE: which screen an app is on, and moving it to another.
-// Built by homebase/helpers.py. Moving needs Accessibility permission (like ui/Menus.swift).
+// Displays and app windows for Mini: which screen an app is on, and moving it to another.
+// Built by mini/helpers.py. Moving needs Accessibility permission (like ui/Menus.swift).
 //
-//   homebase-windows where "Spotify" "Adobe Photoshop 2026"   -> {"screens": 2, "apps": {"Spotify": 2}}
-//   homebase-windows move [--wait 60] "Spotify" 2 "Photoshop" 1 -> {"screens": 2, "moved": ["Spotify"], "skipped": [...]}
+//   mini-windows where "Spotify" "Adobe Photoshop 2026"   -> {"screens": 2, "apps": {"Spotify": 2}}
+//   mini-windows move [--wait 60] "Spotify" 2 "Photoshop" 1 -> {"screens": 2, "moved": ["Spotify"], "skipped": [...]}
 //
 // Screen 1 is the main display (the one with the menu bar), then the others from left to right.
 // `move` waits (up to --wait seconds, default 60) for each app to show a window, so it can run
@@ -27,7 +27,7 @@ let screens = [main] + NSScreen.screens.dropFirst().sorted { ($0.frame.minX, -$0
 // The AX API measures from the main display's top-left corner, y going down; AppKit from its bottom-left, y up.
 func flip(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: main.frame.maxY - r.maxY, width: r.width, height: r.height) }
 
-// An app by its .app file name (what HOMEBASE uses) or the name it shows.
+// An app by its .app file name (what Mini uses) or the name it shows.
 func app(_ name: String) -> NSRunningApplication? {
     NSWorkspace.shared.runningApplications.first {
         $0.bundleURL?.deletingPathExtension().lastPathComponent.lowercased() == name.lowercased()

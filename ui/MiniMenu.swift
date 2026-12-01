@@ -1,19 +1,19 @@
-// HOMEBASE menu bar icon: a tiny native app that talks to HOMEBASE over its local HTTP
-// endpoint (homebase/server.py). It has no logic of its own: HOMEBASE does the work.
-// Built by ./install.sh (choose the UI) with: xcrun swiftc -O ui/HomebaseMenu.swift
+// Mini menu bar icon: a tiny native app that talks to Mini over its local HTTP
+// endpoint (mini/server.py). It has no logic of its own: Mini does the work.
+// Built by ./install.sh (choose the UI) with: xcrun swiftc -O ui/MiniMenu.swift
 
 import AppKit
 
 let env = ProcessInfo.processInfo.environment
-let base = URL(string: env["HOMEBASE_URL"] ?? "http://127.0.0.1:8765")!
-let token = env["HOMEBASE_TOKEN"] ?? ""
-// Written into Info.plist by install.sh, so "Start HOMEBASE" knows where run.sh is.
-let homebaseDir = Bundle.main.object(forInfoDictionaryKey: "HomebaseDir") as? String ?? ""
+let base = URL(string: env["MINI_URL"] ?? "http://127.0.0.1:8765")!
+let token = env["MINI_TOKEN"] ?? ""
+// Written into Info.plist by install.sh, so "Start Mini" knows where run.sh is.
+let miniDir = Bundle.main.object(forInfoDictionaryKey: "MiniDir") as? String ?? ""
 
 final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let menu = NSMenu()
-    var status: [String: Any]?          // last /status reply; nil = HOMEBASE isn't running
+    var status: [String: Any]?          // last /status reply; nil = Mini isn't running
     var timer: Timer?
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -24,12 +24,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timer?.tolerance = 2            // lets macOS bundle wake-ups: saves energy
     }
 
-    // MARK: talking to HOMEBASE
+    // MARK: talking to Mini
 
     func request(_ path: String, body: [String: Any]? = nil, done: (([String: Any]?) -> Void)? = nil) {
         var req = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: 3)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(token, forHTTPHeaderField: "X-Homebase-Token")
+        req.setValue(token, forHTTPHeaderField: "X-Mini-Token")
         if let body = body {
             req.httpMethod = "POST"
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -57,7 +57,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func updateIcon() {
         let paused = status?["paused"] as? Bool ?? false
         let symbol = status == nil ? "waveform.slash" : paused ? "mic.slash" : "waveform"
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "HOMEBASE")
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Mini")
         image?.isTemplate = true        // follows the light/dark menu bar
         item.button?.image = image
         item.button?.appearsDisabled = status == nil
@@ -67,8 +67,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()                       // fresh data for next time; build from what we have now
         menu.removeAllItems()
         guard let s = status else {
-            add("HOMEBASE isn't running", nil)
-            add("Start HOMEBASE", #selector(startHomebase))
+            add("Mini isn't running", nil)
+            add("Start Mini", #selector(startMini))
             menu.addItem(.separator())
             add("Quit menu bar icon", #selector(quit), key: "q")
             return
@@ -133,7 +133,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func typeCommand() {
         let alert = NSAlert()
-        alert.messageText = "HOMEBASE"
+        alert.messageText = "Mini"
         alert.informativeText = "Type a command, like “work mode” or “ask how tall is the Eiffel Tower”."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         alert.accessoryView = field
@@ -150,16 +150,16 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSWorkspace.shared.open(base)
     }
 
-    @objc func startHomebase() {
+    @objc func startMini() {
         // With autostart on, ask launchd to (re)start it; otherwise run it ourselves.
-        let plist = NSString("~/Library/LaunchAgents/com.homebase.assistant.plist").expandingTildeInPath
+        let plist = NSString("~/Library/LaunchAgents/com.mini-assistant.assistant.plist").expandingTildeInPath
         let p = Process()
         if FileManager.default.fileExists(atPath: plist) {
             p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-            p.arguments = ["kickstart", "-k", "gui/\(getuid())/com.homebase.assistant"]
+            p.arguments = ["kickstart", "-k", "gui/\(getuid())/com.mini-assistant.assistant"]
         } else {
             p.executableURL = URL(fileURLWithPath: "/bin/bash")
-            p.arguments = ["-c", "cd \"$0\" && ./run.sh >> homebase.log 2>&1", homebaseDir]
+            p.arguments = ["-c", "cd \"$0\" && ./run.sh >> mini.log 2>&1", miniDir]
         }
         try? p.run()
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.refresh() }

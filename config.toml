@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────
-#  HOMEBASE config — edit freely, then restart
+#  Mini config — edit freely, then restart
 # ─────────────────────────────────────────────
 
 [assistant]
@@ -101,7 +101,7 @@ min_confidence = 0.9
 phrase = "hey mini"
 
 [ai]
-# "hey mini, ask how many frames is three seconds at 24 fps", or anything HOMEBASE doesn't
+# "hey mini, ask how many frames is three seconds at 24 fps", or anything Mini doesn't
 # understand. The AI can answer, or pick one of the commands above (never goodnight or
 # commands with `run`). Only the text of what you said is sent, never audio.
 # Providers are tried in this order; one without an API key (or Ollama not running) is skipped.
@@ -109,7 +109,7 @@ phrase = "hey mini"
 # Add a key (stored in the macOS Keychain, not here): ./run.sh --set-key claude
 providers = ["ollama", "claude", "openai", "deepseek"]
 timeout = 15            # seconds per provider before trying the next
-# "fallback": HOMEBASE handles its own commands, the AI gets questions and what it didn't get.
+# "fallback": Mini handles its own commands, the AI gets questions and what it didn't get.
 # "always":   the AI hears everything first (smarter, ~1-2 s slower per command). Goodnight and
 #             commands with `run` stay local; with no AI reachable, commands still work offline.
 mode = "fallback"
@@ -137,7 +137,7 @@ model = "deepseek-flash"     # or "deepseek-v4-pro": smarter, slower
 # input (careful: AirPods become the default when they connect). Names: ./run.sh --mics
 device = ""
 # How long to wait for your command after "hey mini" (or a "listen" clap). If nothing usable
-# comes, HOMEBASE asks you to say it again and waits this long once more.
+# comes, Mini asks you to say it again and waits this long once more.
 max_seconds = 8
 # After a command, keep listening this long for another one, no "hey mini" needed (0 = off).
 # Only real commands count then, so talk in the room isn't sent to the AI.

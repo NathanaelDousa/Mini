@@ -13,9 +13,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def run(name: str, *args: str, timeout: float = 20):
-    """Runs ui/<Name>.swift as bin/homebase-<name>; raises RuntimeError with a sayable reason."""
+    """Runs ui/<Name>.swift as bin/mini-<name>; raises RuntimeError with a sayable reason."""
     source = ROOT / "ui" / f"{name.capitalize()}.swift"
-    binary = ROOT / "bin" / f"homebase-{name}"
+    binary = ROOT / "bin" / f"mini-{name}"
     if not binary.exists() or binary.stat().st_mtime < source.stat().st_mtime:
         binary.parent.mkdir(exist_ok=True)
         print(f"  (building the {name} helper, once…)")
