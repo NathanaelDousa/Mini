@@ -12,8 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run(name: str, *args: str, timeout: float = 20):
-    """Runs ui/<Name>.swift as bin/mini-<name>; raises RuntimeError with a sayable reason."""
+def build(name: str) -> Path:
+    """Compiles ui/<Name>.swift into bin/mini-<name> if it's missing or older than its source."""
     source = ROOT / "ui" / f"{name.capitalize()}.swift"
     binary = ROOT / "bin" / f"mini-{name}"
     if not binary.exists() or binary.stat().st_mtime < source.stat().st_mtime:
@@ -22,6 +22,12 @@ def run(name: str, *args: str, timeout: float = 20):
         built = subprocess.run(["xcrun", "swiftc", "-O", "-o", str(binary), str(source)], capture_output=True, text=True)
         if built.returncode != 0:
             raise RuntimeError(f"the {name} helper couldn't be built (needs: xcode-select --install)")
+    return binary
+
+
+def run(name: str, *args: str, timeout: float = 20):
+    """Runs ui/<Name>.swift as bin/mini-<name>; raises RuntimeError with a sayable reason."""
+    binary = build(name)
     out = subprocess.run([str(binary), *args], capture_output=True, text=True, timeout=timeout)
     try:
         reply = json.loads(out.stdout)

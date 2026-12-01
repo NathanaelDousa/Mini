@@ -8,18 +8,42 @@
 
 ## Quickstart
 
-You’ll need an Apple Silicon Mac, Git, Python 3.11 or newer, and an internet connection for the initial download. If you use [Homebrew](https://brew.sh/), run `brew install python` to install Python. Use a built-in or external microphone for voice and clap control. The optional menu bar app and the Swift helpers for Maps, menus, and window placement require Xcode Command Line Tools (`xcode-select --install`).
+You need an Apple Silicon Mac (M1 or newer) and about 10 minutes. No coding: you copy a few lines
+into Terminal.
+
+1. **Open Terminal**: press ⌘ Space, type `Terminal`, press Return.
+2. **Install Apple's command line tools** (Git, and what the menu bar app and helpers are built with).
+   Paste this, press Return, and click *Install* in the window that opens:
+   ```bash
+   xcode-select --install
+   ```
+3. **Install Python 3.11 or newer** from [python.org/downloads](https://www.python.org/downloads/macos/)
+   (or, with [Homebrew](https://brew.sh/): `brew install python`).
+4. **Download and set up Mini.** Paste these one at a time:
+   ```bash
+   git clone https://github.com/NathanaelDousa/Mini.git ~/Mini
+   ```
+   ```bash
+   cd ~/Mini && ./install.sh
+   ```
+   This downloads the speech model (~40 MB) and a voice (~100 MB). Choose the menu bar app when
+   asked (or use `./install.sh --ui` / `./install.sh --terminal` to choose upfront).
+5. **Start it:**
+   ```bash
+   ./run.sh
+   ```
+   Allow the microphone when macOS asks. When Terminal says **Mini is ready**, say
+   **“Hey Mini, what time is it?”** You can also say **“Hey Mini”**, wait for the reply, then give
+   a command. Clap twice to wake the display. Press **Ctrl+C** to stop.
+6. **Open the panel** at [127.0.0.1:8765](http://127.0.0.1:8765) and follow *Set up and test*
+   (microphone, claps, wake word). **Settings → Health** shows anything still missing, with a
+   button to the right System Settings page.
+
+To start Mini at login: `./autostart.sh on`. To get the newest version later:
 
 ```bash
-git clone https://github.com/NathanaelDousa/Mini.git
-cd Mini
-./install.sh
-./run.sh
+./run.sh --update
 ```
-
-The installer creates a Python virtual environment and downloads the small English Vosk speech model and a Piper voice. Choose the menu bar app or terminal-only setup when prompted. Use `./install.sh --ui` or `./install.sh --terminal` to choose upfront.
-
-Allow microphone access when macOS prompts you. When the terminal says **Mini is ready**, try **“Hey Mini, what time is it?”** You can also say **“Hey Mini”**, wait for the reply, then give a command. Clap twice to wake the display while the Mac is awake. Press **Ctrl+C** to stop.
 
 To try a command from the terminal with macOS actions simulated:
 

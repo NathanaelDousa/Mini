@@ -4,6 +4,7 @@
   ./run.sh --calibrate   shows live loudness so you can tune the clap threshold
   ./run.sh --type        type commands instead of speaking (no mic needed)
   ./run.sh --apps        list the apps it found
+  ./run.sh --update      get the newest Mini (git pull, packages, helpers, Mini.app), then restart
 """
 from __future__ import annotations
 
