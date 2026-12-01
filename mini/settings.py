@@ -11,9 +11,11 @@ import tomllib
 from pathlib import Path
 
 from .kokoro import VOICES as KOKORO_VOICES
+from .skills import SKILLS
 
-FEATURES = ["apps", "volume", "time", "screen", "reminders", "goodnight", "welcome", "wake", "ai",
-            "spotify", "disk", "schedule", "exports", "projects", "maps", "weather", "shortcuts", "menus", "http"]
+FEATURES = ["apps", "screen", "reminders", "goodnight", "welcome", "wake", "ai", "disk", "schedule", "exports",
+            "projects", "maps", "shortcuts", "menus", "http"]
+FEATURES += [s.FEATURE for s in SKILLS if s.FEATURE not in FEATURES]
 PROVIDERS = ["ollama", "claude", "openai", "deepseek"]
 
 # key -> how to check it: a type, a tuple of allowed values, or a nested dict.

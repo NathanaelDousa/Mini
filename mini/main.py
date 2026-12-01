@@ -34,7 +34,7 @@ from .apps import AppIndex
 from .clap import ClapDetector
 from .commands import HELP, OPEN_ENDED, Intent, normalize, parse
 from .reminders import ReminderStore, describe, parse_reminder
-from . import ai, helpers, kokoro, maps, menus, server, settings, weather
+from . import ai, helpers, kokoro, maps, menus, server, settings, skills
 from .exports import ExportWatcher, spoken_name
 from .projects import create_project
 from .schedule import due_entries
@@ -43,11 +43,12 @@ from .voice import BLOCK, RATE, Voice
 ROOT = Path(__file__).resolve().parent.parent
 
 # Which [features] switch each built-in intent belongs to. Anything not listed is always on.
-FEATURE = {"open": "apps", "close": "apps", "volume": "volume", "time": "time", "sleep": "screen",
+FEATURE = {"open": "apps", "close": "apps", "sleep": "screen",
            "lock": "screen", "remind": "reminders", "reminders_list": "reminders",
-           "reminders_clear": "reminders", "goodnight": "goodnight", "music": "spotify",
-           "disk": "disk", "project": "projects", "ask": "ai", "traffic": "maps", "near": "maps",
-           "menu": "menus", "shortcut": "shortcuts", "weather": "weather"}
+           "reminders_clear": "reminders", "goodnight": "goodnight",
+           "project": "projects", "ask": "ai", "traffic": "maps", "near": "maps",
+           "menu": "menus", "shortcut": "shortcuts",
+           **{action: s.FEATURE for action, s in skills.BY_ACTION.items()}}
 # Conversation ("let's talk"): only a small rolling history is sent, so a turn costs a few
 # hundred tokens instead of the thousands of the full command/app/menu list.
 TALK_KEEP = 6            # messages kept word for word (three back-and-forths)
@@ -58,9 +59,8 @@ TALK_MAX_TOKENS = 150    # cap on each answer
 TALK_END = {"thanks", "thank you", "thanks mini", "thank you mini", "stop", "that s all thanks"}
 # One way to say each command, for the AI (every variant would cost tokens for nothing).
 # Never goodnight: the AI may not run it.
-AI_COMMANDS = ("what time is it, volume up, volume down, mute, unmute, go to sleep, lock, next song, "
-               "previous song, pause the music, play music, what's playing, how much space is left, "
-               "what are my reminders, clear my reminders, what's the weather, weather tomorrow, save, undo, new tab")
+AI_COMMANDS = ", ".join(["go to sleep, lock, what are my reminders, clear my reminders, save, undo, new tab",
+                         *(s.AI for s in skills.SKILLS)])
 # Commands whose text can be any words, so the audio is re-read without the command vocabulary.
 FREE_TEXT = {"remind", "project", "ask", "near", "menu", "shortcut"}
 
@@ -413,23 +413,13 @@ class Assistant:
             self.say(f"Cleared {n} reminder{'s' * (n != 1)}." if n else "You have no reminders.")
         elif intent.action == "goodnight":
             self.goodnight(confirm=False)
-        elif intent.action == "volume":
-            m.volume(intent.target)
-        elif intent.action == "time":
-            self.say(datetime.now().strftime("It is %-H:%M"))
+        elif intent.action in skills.BY_ACTION:     # weather, music, volume… (mini/skills/)
+            skills.BY_ACTION[intent.action].handle(self, intent)
         elif intent.action == "sleep":
             self.say("Screen off.")
             m.display_sleep()
         elif intent.action == "lock":
             m.lock()
-        elif intent.action == "music":
-            now_playing = m.spotify(intent.target)
-            if intent.target == "now":
-                self.say(f"This is {now_playing}." if now_playing else "Nothing is playing.")
-        elif intent.action == "disk":
-            self.say(f"You have {self.free_gb()} gigabytes free.")
-        elif intent.action == "weather":
-            self.weather(intent.target)
         elif intent.action == "traffic":
             self.traffic(intent.target)
         elif intent.action == "near":
@@ -889,22 +879,6 @@ class Assistant:
         except (RuntimeError, OSError) as e:
             return self.say(f"I couldn't check the traffic: {e}.")
         self.say(maps.traffic_sentence("Getting home" if where == "home" else f"Getting to {where}", r))
-
-    def weather(self, day: str) -> None:
-        home = self.cfg.get("places", {}).get("home")
-        if not home:
-            return self.say("Add your home address in Settings, under Places, so I know where to look.")
-        try:
-            spot = self.state.get("home_coords", {})
-            if spot.get("address") != home:               # ask Apple once, then remember it
-                self.count("maps")
-                spot = {"address": home, **maps.where(home)}
-                self.save_state(home_coords=spot)
-            self.count("weather")
-            self.say(weather.sentence(weather.forecast(spot["lat"], spot["lon"]), day))
-        except (RuntimeError, OSError, KeyError, ValueError) as e:
-            print(f"  (weather: {e})")
-            self.say("I couldn't get the weather right now.")
 
     def suggest_places(self, typed: str, near: str = "") -> list[str]:
         """For the panel's address fields: Apple's suggestions while you type (what you typed goes to Apple)."""

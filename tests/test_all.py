@@ -912,5 +912,17 @@ check("commands page: every example is a real command",
        if parse(e, b.phrases).fallback], [])
 check("settings: feature labels come from Mini", b.settings()["labels"]["weather"][0], "Weather")
 
+# ── skills: each file's phrases and examples land on that skill, and it has everything it needs ──
+from mini import skills, settings
+for s in skills.SKILLS:
+    name = s.__name__.rsplit(".", 1)[1]
+    check(f"skill {name}: phrases and examples parse to it",
+          [p for p in s.PHRASES + s.HELP[3] if parse(p, b.phrases).action not in s.ACTIONS], [])
+    check(f"skill {name}: has a switch, help, AI line and handler",
+          (s.FEATURE in settings.FEATURES, len(s.HELP), bool(s.AI), callable(s.handle)), (True, 4, True, True))
+said.clear()
+b.handle("what's the time")
+check("skill handler runs through handle()", said[-1].startswith("It is "), True)
+
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)
