@@ -21,6 +21,12 @@ from homebase.main import ROOT, Assistant, load_config
 _real_save_state = Assistant.save_state
 Assistant.save_state = lambda self, **changes: self.state.update(changes)
 from homebase.reminders import parse_reminder
+from homebase import menus
+
+# The app in front, faked: Photoshop-like menus (the real ones need Accessibility permission).
+MENUS = [["Photoshop", "Settings…", "Export..."], ["File", "Save"], ["File", "Export", "Quick Export as PNG"],
+         ["File", "Export", "Export As..."], ["Image", "Image Size..."], ["Photos", "Quit"]]
+menus.front_menus = lambda max_age=5, ask=False: ("Photoshop", MENUS)
 
 cfg = load_config()
 if sys.platform != "darwin" or not (ROOT / cfg["listen"]["model_path"]).exists():
@@ -68,7 +74,6 @@ def run(*parts, ai_on: bool = False, wait: float = 8) -> list[str]:
     c["features"].update(http=False, schedule=False, exports=False, disk=False, ai=ai_on)
     c["listen"]["max_seconds"] = wait
     a = Assistant(c, dry_run=True)
-    a.mac.beep = lambda: None
     replied.clear()
     a.mac.say_quick = replied.append
     a.handle = lambda text: handled.append(text)
@@ -112,6 +117,11 @@ check("sound-alikes don't wake it (honey, hi mini, mini hey)",
       run(speech("honey, what time is it"), silence(1), speech("hi mini, open photoshop"), silence(1),
           speech("mini hey, what time is it")), [])
 check("mode said naturally", run(speech(f"{WAKE}, let's go into chill mode")), ["let's go into chill mode"])
+heard = run(speech(f"{WAKE}, click quick export as png"))
+check("front app's menu item, said in full", heard, ["click quick export as png"])
+heard = run(speech(WAKE), silence(1.0), speech("quick export"))
+check("front app's menu item, start of its name (not 'quit photos')",
+      bool(heard) and "quick export" in heard[0] and "photos" not in heard[0], True)
 check("traffic question", run(speech(f"{WAKE}, how long to get home")), ["how long to get home"])
 heard = run(speech(f"{WAKE}, where is the nearest supermarket"))
 check("nearest place keeps the free word", bool(heard) and heard[0].endswith("supermarket"), True)

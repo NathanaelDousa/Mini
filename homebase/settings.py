@@ -11,7 +11,7 @@ import tomllib
 from pathlib import Path
 
 FEATURES = ["apps", "volume", "time", "screen", "reminders", "goodnight", "welcome", "wake", "ai",
-            "spotify", "disk", "schedule", "exports", "projects", "maps", "http"]
+            "spotify", "disk", "schedule", "exports", "projects", "maps", "shortcuts", "menus", "http"]
 PROVIDERS = ["ollama", "claude", "openai", "deepseek"]
 
 # key -> how to check it: a type, a tuple of allowed values, or a nested dict.
@@ -19,7 +19,7 @@ EDITABLE = {
     "assistant": {"name": str, "owner": str, "voice": str, "rate": int, "tts": ("auto", "piper", "say")},
     "wake": {"phrase": str},
     "places": {"home": str, "work": str},
-    "listen": {"device": str, "reply": ("speak", "beep")},
+    "listen": {"device": str},
     "clap": {"double": str, "triple": str},
     "features": {f: bool for f in FEATURES},
     "ai": {"providers": [PROVIDERS],
@@ -71,7 +71,7 @@ def check(changes: dict, rules: dict = EDITABLE, where: str = "") -> dict:
     return out
 
 
-def check_commands(commands: dict, current: dict, is_app) -> dict:
+def check_commands(commands: dict, current: dict, is_app, is_shortcut=lambda name: False) -> dict:
     """The full set of modes from the panel. A mode's existing `run` is kept (it can't be set here)."""
     if not isinstance(commands, dict) or len(commands) > 40:
         raise ValueError("modes: expected up to 40 modes")
@@ -79,10 +79,10 @@ def check_commands(commands: dict, current: dict, is_app) -> dict:
     for name, c in commands.items():
         if not isinstance(name, str) or not NAME.match(name):
             raise ValueError(f"mode {name!r}: use lowercase letters, numbers and spaces (max 30)")
-        if not isinstance(c, dict) or set(c) - {"say", "open", "phrases"}:
-            raise ValueError(f"mode {name}: only say, open and phrases can be set here")
+        if not isinstance(c, dict) or set(c) - {"say", "open", "phrases", "shortcuts"}:
+            raise ValueError(f"mode {name}: only say, open, shortcuts and phrases can be set here")
         mode = {"say": _text(c.get("say", ""), f"{name}.say")}
-        for key in ("open", "phrases"):
+        for key in ("open", "phrases", "shortcuts"):
             items = c.get(key, [])
             if not isinstance(items, list) or len(items) > 20:
                 raise ValueError(f"mode {name}: {key} must be a list (max 20)")
@@ -90,6 +90,11 @@ def check_commands(commands: dict, current: dict, is_app) -> dict:
         unknown = [a for a in mode["open"] if not is_app(a)]   # fuzzy, like voice commands: "Premiere Pro" is fine
         if unknown:
             raise ValueError(f"mode {name}: unknown app {unknown[0]!r}")
+        unknown = [s for s in mode["shortcuts"] if not is_shortcut(s)]
+        if unknown:
+            raise ValueError(f"mode {name}: there's no shortcut called {unknown[0]!r}")
+        if not mode["shortcuts"]:
+            del mode["shortcuts"]
         if "run" in current.get(name, {}):
             mode["run"] = current[name]["run"]
         out[name] = mode

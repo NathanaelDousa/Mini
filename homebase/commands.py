@@ -19,6 +19,8 @@ volume up|volume down|turn it up|turn it down|louder|quieter|mute|unmute|un mute
 go to sleep|screen off|lock|lock the screen|lock screen
 goodnight|good night|night mode|close everything|shut everything down|shut down|shutdown
 never mind|cancel|nothing|hello|hi|thanks|thank you
+yes|yes please|confirm|do it|no|no thanks
+save|save as|undo|redo|copy|paste|cut|select all|find|print|duplicate|new tab|close tab|new window|close window|new folder|zoom in|zoom out|enter full screen|minimize|reload page|show all tabs|bold|italic|underline
 next|next song|next track|skip|skip this song|previous song|previous track|last song
 pause|pause the music|stop the music|play|play music|play some music|resume|resume the music
 what's playing|what is playing|what song is this
@@ -34,6 +36,13 @@ FREE_STARTS = ["remind me", "set a timer", "set a timer for", "set a reminder", 
                "start a timer", "start a timer for", "ask", "ask you", "question"]
 PROJECT_STARTS = ["new project", "create a new project", "make a new project", "new project called"]
 NEAR_STARTS = ["where is the nearest", "nearest", "find the nearest", "closest", "where is the closest"]
+# "click export media", "run add artwork": the rest is a menu item or shortcut name.
+MENU_STARTS = ["click", "click on", "choose", "menu"]
+SHORTCUT_STARTS = ["run shortcut", "run the shortcut", "shortcut"]
+# Said on their own, these click the menu item of the same name in the app in front.
+MENU_WORDS = {"save", "save as", "undo", "redo", "copy", "paste", "cut", "select all", "find", "print", "duplicate",
+              "new tab", "close tab", "new window", "close window", "new folder", "zoom in", "zoom out",
+              "enter full screen", "minimize", "reload page", "show all tabs", "bold", "italic", "underline"}
 
 
 # Ways to say "switch to a mode": "let's go into chill mode", "switch to work mode".
@@ -43,14 +52,15 @@ MODE_PREFIX = re.compile(r"^(let s |lets )?(go (in)?to|switch (in)?to|turn on|ac
 
 
 def grammar_phrases(app_names: list[str], custom: list[str], reminders: bool = True,
-                    projects: bool = True) -> list[str]:
+                    projects: bool = True, extra: list[str] = ()) -> list[str]:
     """Every sentence the grammar allows: fixed commands, open/close per app, your commands."""
-    out = list(FIXED_PHRASES) + list(custom)
+    out = list(FIXED_PHRASES) + list(custom) + list(extra)
     for name in app_names:
         out += [name, f"open {name}", f"open the {name}", f"launch {name}", f"start {name}",
                 f"close {name}", f"quit {name}"]
     out += [f"{s} {c}" for s in MODE_STARTS for c in custom]
-    starts = (FREE_STARTS if reminders else []) + (PROJECT_STARTS if projects else []) + NEAR_STARTS
+    starts = ((FREE_STARTS if reminders else []) + (PROJECT_STARTS if projects else []) + NEAR_STARTS
+              + MENU_STARTS + SHORTCUT_STARTS)
     out += [f"{s} [unk]" for s in starts]
     return out
 
@@ -58,7 +68,7 @@ def grammar_phrases(app_names: list[str], custom: list[str], reminders: bool = T
 def snap(heard: str, phrases: list[str], cutoff: float = 75) -> str:
     """The recognizer can blend sentences ("open photo start"); pick the closest allowed one.
     Free-text commands (reminders, projects) are left alone: their words aren't in the grammar."""
-    if not heard or not phrases or heard.startswith(tuple(FREE_STARTS + PROJECT_STARTS + NEAR_STARTS)):
+    if not heard or not phrases or heard.startswith(tuple(FREE_STARTS + PROJECT_STARTS + NEAR_STARTS + MENU_STARTS + SHORTCUT_STARTS)):
         return heard
     best = process.extractOne(heard, phrases, scorer=fuzz.ratio, score_cutoff=cutoff)
     return best[0] if best else heard
@@ -93,7 +103,9 @@ def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
     if m:
         return Intent("ask", m.group(3))
 
-    if t in {"nevermind", "never mind", "cancel", "nothing"}:
+    if t in {"yes", "yes please", "confirm", "do it", "yeah", "yep"}:
+        return Intent("yes")
+    if t in {"nevermind", "never mind", "cancel", "nothing", "no", "no thanks"}:
         return Intent("cancel")
     if t in {"goodnight", "good night", "night mode", "close everything", "shut everything down",
              "shut it all down", "goodnight mode", "good night mode", "shut down", "shutdown"}:
@@ -137,6 +149,16 @@ def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
     m = re.match(r"^(new|(create|make|start)( a)?( new)?) project\b( called| named)?\s*(.*)$", t)
     if m:
         return Intent("project", m.group(6))
+
+    # In-app control: menu items of the app in front, and Apple Shortcuts
+    if t in MENU_WORDS:
+        return Intent("menu", t)
+    m = re.match(r"^(?:click(?: on)?|choose|menu)\s+(?:the )?(.+)$", t)
+    if m:
+        return Intent("menu", m.group(1))
+    m = re.match(r"^(?:run )?(?:the )?shortcut\s+(.+)$", t)
+    if m:
+        return Intent("shortcut", m.group(1))
 
     for w in sorted(OPEN_WORDS, key=len, reverse=True):
         if t.startswith(w + " "):

@@ -40,7 +40,7 @@ def lookalikes(wake: str) -> list[str]:
 class Voice:
     def __init__(self, model_path: Path, wake_phrase: str, max_seconds: float, q: queue.Queue,
                  app_names: list[str], custom: dict[str, str], use_grammar: bool = True,
-                 reminders: bool = True, projects: bool = True, wake: bool = True):
+                 reminders: bool = True, projects: bool = True, wake: bool = True, extra: list[str] = ()):
         from vosk import KaldiRecognizer, Model, SetLogLevel
         SetLogLevel(-1)
         if not model_path.exists():
@@ -49,6 +49,7 @@ class Voice:
         self.Rec = KaldiRecognizer
         self.wake_phrase, self.max_seconds, self.q, self.custom = wake_phrase, max_seconds, q, custom
         self.grammar: list[str] = []          # sentences we know, for snap()
+        self.of_the_moment: list[str] = []    # extra sentences for the next listen(): the front app's menus
         self.command_grammar = None           # None = no grammar: free listening for commands too
         if use_grammar:
             known = lambda phrase: all(w == "[unk]" or model.vosk_model_find_word(w) >= 0
@@ -56,12 +57,21 @@ class Voice:
             unknown = sorted({w for n in app_names for w in n.split() if not known(w)})
             if unknown:   # brand names the model can't hear: give them a sound-alike in [aliases]
                 print(f"Speech model doesn't know: {', '.join(unknown)} (add sound-alike [aliases] if needed)")
-            phrases = grammar_phrases(app_names, list(custom), reminders, projects)
+            phrases = grammar_phrases(app_names, list(custom), reminders, projects, extra)
+            self.known = known
             phrases = [p for p in dict.fromkeys(phrases) if known(p)]
             self.grammar = [p for p in phrases if "[unk]" not in p]
-            # The same sentences after the wake phrase, so "hey mini what time is it" is read in one go.
-            woken = [f"{wake_phrase} {p}" for p in phrases] if wake else []
-            self.command_grammar = json.dumps(phrases + woken + ["[unk]"])
+            self.wake_too, self.base = wake, phrases
+            self.command_grammar = self._grammar_json(phrases)
+
+    def _grammar_json(self, phrases: list[str]) -> str:
+        # The same sentences after the wake phrase, so "hey mini what time is it" is read in one go.
+        woken = [f"{self.wake_phrase} {p}" for p in phrases] if self.wake_too else []
+        return json.dumps(phrases + woken + ["[unk]"])
+
+    def sentences(self) -> list[str]:
+        """Everything the command grammar knows right now (for snap)."""
+        return self.grammar + self.of_the_moment
 
     def new_wake(self):
         known = [p for p in lookalikes(self.wake_phrase)
@@ -70,9 +80,19 @@ class Voice:
         rec.SetWords(True)                    # word start times: to cut audio at the wake phrase
         return rec
 
+    def set_of_the_moment(self, phrases: list[str]) -> None:
+        """Sentences that only make sense now, like the menu items of the app in front
+        ("quick export as png"): without them the grammar hears the nearest known sentence."""
+        if self.command_grammar is None:
+            return
+        self.of_the_moment = [p for p in dict.fromkeys(phrases) if p not in self.grammar and self.known(p)]
+
     def _command(self):
-        return (self.Rec(self.model, RATE, self.command_grammar) if self.command_grammar
-                else self.Rec(self.model, RATE))
+        if self.command_grammar is None:
+            return self.Rec(self.model, RATE)
+        if self.of_the_moment:
+            return self.Rec(self.model, RATE, self._grammar_json(self.base + self.of_the_moment))
+        return self.Rec(self.model, RATE, self.command_grammar)
 
     def wake_start(self, result: dict) -> float | None:
         """When the wake phrase began (seconds since the recognizer's last reset), or None."""
@@ -115,10 +135,10 @@ class Voice:
         if text := self.strip_wake(raw):
             if not self.grammar:              # free listening: take it as it is
                 return text
-            text = snap(text, self.grammar)
+            text = snap(text, self.sentences())
             # The grammar forces any speech into its own words ("how tall is the eiffel tower" ->
             # "how tool is the"). Only trust it if that's a sentence we know or a real command.
-            if text in self.grammar or not parse(text, self.custom).fallback:
+            if text in self.grammar or text in self.of_the_moment or not parse(text, self.custom).fallback:
                 return text
             return "[unk]"
         i = f" {raw} ".find(f" {self.wake_phrase} ")

@@ -35,6 +35,9 @@ schedule = true       # repeating announcements from [[schedule]] below
 exports = true        # "your export is done" for new renders in [exports] folders
 projects = true       # "new project retro mac"
 maps = true           # "how's the traffic to work", "nearest supermarket" (Apple Maps, see [places])
+shortcuts = true      # "run add artwork": your Apple Shortcuts, also in modes (shortcuts = [...])
+menus = true          # "save", "export media", "click file > new window": the menus of the app in front
+                      # (macOS asks once for Accessibility permission)
 http = true           # local endpoint for Stream Deck, scripts and `./run.sh --do "work mode"`
 
 [clap]
@@ -86,7 +89,7 @@ folders = ["footage", "audio", "graphics", "music", "exports"]
 template = ""           # e.g. "~/Movies/Templates/Short.prproj": copied and opened for new projects
 
 [wake]
-# Say this before a command: "hey mini, open photoshop". Or say it alone, wait for the beep,
+# Say this before a command: "hey mini, open photoshop". Or say it alone, wait for its answer ("Yes?"),
 # then the command. Two or three syllables that don't come up in normal talk work best.
 phrase = "hey mini"
 
@@ -125,8 +128,6 @@ device = ""
 # How long to wait for your command after "hey mini" (or a "listen" clap). If nothing usable
 # comes, HOMEBASE asks you to say it again and waits this long once more.
 max_seconds = 8
-# After "hey mini" on its own: "speak" answers ("Yes, sir?"), "beep" plays a short blip.
-reply = "speak"
 model_path = "models/vosk-model-small-en-us-0.15"
 # Restrict speech recognition to command words + your app names (much more accurate)
 use_grammar = true

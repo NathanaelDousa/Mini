@@ -351,7 +351,7 @@ cfg["ai"]["mode"] = "fallback"
 replies = iter([{"command": "", "answer": "Which mode do you mean?"}, {"command": "chill mode", "answer": ""}])
 asked.clear(); said.clear(); ran.clear()
 ai.ask = lambda c, s, t: asked.append(t) or next(replies)
-a.q, a.mac.beep = __import__("queue").Queue(), lambda: None
+a.q = __import__("queue").Queue()
 a.hear = lambda audio: "the relaxed one"
 a.handle_and_follow_up("let's go into too much")
 check("AI asks back -> it listens and sends the answer with context",
@@ -360,6 +360,80 @@ check("...and then runs what the AI picked", ran[-1], "chill mode")
 check("...and stops listening after that", a.ai_question, None)
 for text in ["let's go into chill mode", "switch to work mode", "turn on edit mode", "start stream mode"]:
     check(f"mode said naturally: {text!r}", parse(text, a.phrases).action, "custom")
+
+# ── control inside apps: menus of the app in front, Apple Shortcuts ──
+from homebase import menus, settings
+ITEMS = [["Premiere Pro", "Settings…", "Export..."], ["File", "Save"], ["File", "Export", "Media…"],
+         ["File", "Export", "Captions…"], ["File", "Export", "Quick Export as PNG"], ["Edit", "Delete"], ["Edit", "Select All"],
+         ["Clip", "Speed/Duration…"], ["File", "Close Project"]]
+real_front = menus.front_menus
+menus.front_menus = lambda max_age=5, ask=False: ("Premiere Pro", ITEMS)
+clicked, shortcuts_ran = [], []
+a.click_menu = clicked.append
+a.mac.run_shortcut = shortcuts_ran.append
+a.shortcuts = ["Add Artwork", "Morning Lights"]
+cfg["ai"]["mode"] = "fallback"
+for text, want_click, want_said in [
+    ("save", ["File", "Save"], []),
+    ("export media", ["File", "Export", "Media…"], []),                 # just the item's words
+    ("click speed duration", ["Clip", "Speed/Duration…"], []),
+    ("click delete", ["Edit", "Delete"], []),                            # exact name you said: no question
+    ("click close the project", None, ["Close Project, in Premiere Pro? Say yes to confirm."]),   # fuzzy + risky
+]:
+    clicked.clear(); said.clear()
+    a.handle(text)
+    check(f"menus: {text!r} -> clicks {want_click}, says {want_said}", (clicked[:1] or [None])[0], want_click)
+    check(f"menus: {text!r} says {want_said}", said, want_said)
+clicked.clear(); said.clear()
+a.handle("yes")
+check("menus: 'yes' clicks what it asked about", clicked, [["File", "Close Project"]])
+a.handle("yes")
+check("menus: a second 'yes' does nothing", said[-1], "There's nothing to confirm.")
+a.handle("click close the project"); clicked.clear()
+a.handle("what time is it"); a.handle("yes")
+check("menus: another command in between cancels the question", clicked, [])
+said.clear(); clicked.clear()
+a.handle("click export")
+check("menus: a submenu's name lists its items (not the app menu's Settings > Export)",
+      (said, clicked), (["Export: Media, Captions, Quick Export as PNG. Which one?"], []))
+a.handle("captions")
+check("menus: ...then your answer picks one", clicked, [["File", "Export", "Captions…"]])
+clicked.clear(); a.handle("click quick export")
+check("menus: the start of a long name is enough", clicked, [["File", "Export", "Quick Export as PNG"]])
+check("AI may click a menu item that exists", a.ai_command_ok("click file > export > media…"), True)
+check("AI may not click one that doesn't", a.ai_command_ok("click file > format hard drive"), False)
+said.clear(); clicked.clear()
+a.handle_unlocked("click edit > delete")
+check("AI's risky pick still asks first", (said, clicked), (["Delete, in Premiere Pro? Say yes to confirm."], []))
+a.pending_confirm = None
+check("AI gets the front app's menus", "Premiere Pro" in a.ai_prompt() and "File > Export > Media…" in a.ai_prompt(), True)
+for text in ["run shortcut add artwork", "run add artwork", "morning lights"]:
+    shortcuts_ran.clear()
+    a.handle(text)
+    check(f"shortcuts: {text!r} runs it", shortcuts_ran, ["Add Artwork"] if "artwork" in text else ["Morning Lights"])
+said.clear(); a.handle("shortcut make coffee")
+check("shortcuts: unknown name says so", said, ["I can't find a shortcut called make coffee."])
+said.clear(); shortcuts_ran.clear()
+a.handle_unlocked("run shortcut add artwork")
+check("AI's shortcut pick asks first", (said, shortcuts_ran), (["Run your shortcut Add Artwork? Say yes to confirm."], []))
+a.handle("yes")
+check("...and runs on yes", shortcuts_ran, ["Add Artwork"])
+check("AI may run a shortcut that exists", (a.ai_command_ok("run shortcut add artwork"), a.ai_command_ok("run shortcut nope")), (True, False))
+check("modes can run shortcuts",
+      settings.check_commands({"x": {"say": "", "open": [], "phrases": [], "shortcuts": ["Add Artwork"]}}, {}, lambda n: True,
+                              lambda n: n in a.shortcuts)["x"]["shortcuts"], ["Add Artwork"])
+try:
+    settings.check_commands({"x": {"shortcuts": ["Nope"]}}, {}, lambda n: True, lambda n: False)
+    check("modes refuse unknown shortcuts", "accepted", "refused")
+except ValueError:
+    check("modes refuse unknown shortcuts", "refused", "refused")
+menus.front_menus = real_front
+for tts, voice in [("say", "Not A Voice"), ("espeak", ""), ("say", "Daniel; rm -rf ~")]:
+    try:
+        a.preview(tts, voice)
+        check(f"voice preview refuses {tts!r} {voice!r}", "played", "refused")
+    except ValueError:
+        check(f"voice preview refuses {tts!r} {voice!r}", "refused", "refused")
 
 importlib_ai = __import__("importlib").reload(ai)          # undo the fakes above
 got = []

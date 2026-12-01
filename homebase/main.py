@@ -24,6 +24,7 @@ import tomllib
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta
+from typing import Callable
 from pathlib import Path
 
 from .actions import IS_MAC, Mac
@@ -31,7 +32,7 @@ from .apps import AppIndex
 from .clap import ClapDetector
 from .commands import Intent, normalize, parse
 from .reminders import ReminderStore, describe, parse_reminder
-from . import ai, maps, server, settings
+from . import ai, maps, menus, server, settings
 from .commands import FIXED_PHRASES
 from .exports import ExportWatcher, spoken_name
 from .projects import create_project
@@ -44,9 +45,10 @@ ROOT = Path(__file__).resolve().parent.parent
 FEATURE = {"open": "apps", "close": "apps", "volume": "volume", "time": "time", "sleep": "screen",
            "lock": "screen", "remind": "reminders", "reminders_list": "reminders",
            "reminders_clear": "reminders", "goodnight": "goodnight", "music": "spotify",
-           "disk": "disk", "project": "projects", "ask": "ai", "traffic": "maps", "near": "maps"}
+           "disk": "disk", "project": "projects", "ask": "ai", "traffic": "maps", "near": "maps",
+           "menu": "menus", "shortcut": "shortcuts"}
 # Commands whose text can be any words, so the audio is re-read without the command vocabulary.
-FREE_TEXT = {"remind", "project", "ask", "near"}
+FREE_TEXT = {"remind", "project", "ask", "near", "menu", "shortcut"}
 
 
 def load_config() -> dict:
@@ -71,6 +73,9 @@ class Assistant:
         self.phrases = {normalize(p): name for name, c in self.commands.items()
                         for p in [name, f"{name} mode", *c.get("phrases", [])]}
         self.reminders = ReminderStore(ROOT / "reminders.json")
+        self.shortcuts = menus.shortcut_names() if self.on("shortcuts") else []   # your Apple Shortcuts
+        self.pending_confirm: tuple[Callable[[], None], float] | None = None   # (what to do, when) waiting for "yes"
+        self.menu_choice: tuple[list[list[str]], float] | None = None   # (submenu items, when) waiting for "which one"
         self.speak_lock = threading.Lock()
         self.handle_lock = threading.Lock()
         self.last_active = 0.0
@@ -117,7 +122,7 @@ class Assistant:
         return feature is None or self.cfg.get("features", {}).get(feature, True)
 
     def unmute_after_goodnight(self) -> None:
-        """Goodnight mutes the Mac; undo that so the next beep or reminder is heard."""
+        """Goodnight mutes the Mac; undo that so the next reply or reminder is heard."""
         if self.muted_by_goodnight:
             self.mac.volume("unmute")
             self.muted_by_goodnight = False
@@ -143,8 +148,8 @@ class Assistant:
             "disk_free_gb": round(shutil.disk_usage(os.path.expanduser(
                 self.cfg.get("disk", {}).get("path", "/"))).free / 10**9, 1),
             "activity": self.last_24h(),
-            "commands": [{"name": n, "say": c.get("say", ""), "open": c.get("open", [])}
-                         for n, c in self.commands.items()],
+            "commands": [{"name": n, "say": c.get("say", ""), "open": c.get("open", []),
+                          "shortcuts": c.get("shortcuts", [])} for n, c in self.commands.items()],
             "reminders": [{"id": r.id, "message": r.message, "due": r.due} for r in self.reminders.upcoming()],
             "recent": list(self.recent),
         }
@@ -161,19 +166,31 @@ class Assistant:
         return {
             "values": values,
             "commands": {n: {"say": m.get("say", ""), "open": m.get("open", []), "phrases": m.get("phrases", []),
-                             "run": bool(m.get("run"))} for n, m in self.commands.items()},
+                             "shortcuts": m.get("shortcuts", []), "run": bool(m.get("run"))} for n, m in self.commands.items()},
             # For Ollama: is it running (no key needed).
             "keys": {p: ai.ollama_running() if p == "ollama" else bool(ai.api_key(p)) for p in settings.PROVIDERS},
-            "options": {"apps": self.apps.apps, "voices": mac_voices(), "mics": mics(),
+            "options": {"apps": self.apps.apps, "shortcuts": self.shortcuts, "voices": mac_voices(), "mics": mics(),
                         "piper": self.piper_model() is not None or (ROOT / "models/piper").exists()},
         }
+
+    def preview(self, tts: str, voice: str) -> None:
+        """A sample line in another voice, for the panel's "Listen" button."""
+        if tts not in ("piper", "say") or (tts == "say" and voice not in mac_voices()):
+            raise ValueError("unknown voice")
+        a = self.cfg["assistant"]
+        piper = ROOT / a.get("piper_voice", "models/piper/en_US-lessac-medium.onnx") if tts == "piper" else None
+        if piper and not piper.exists():
+            raise ValueError("Piper isn't installed")
+        with self.speak_lock:
+            Mac(voice or a["voice"], self.mac.dry_run, a.get("rate", 0), piper).say(f"Hi, I'm {a['name']}. This is how I sound.")
 
     def save_settings(self, body: dict) -> None:
         """Check, save to config.local.toml, then restart so every change takes effect."""
         changes = settings.check(body.get("settings", {}))
         if "commands" in body:
             changes["commands"] = settings.check_commands(body["commands"], self.commands,
-                                                         lambda name: self.apps.resolve(name) is not None)
+                                                         lambda name: self.apps.resolve(name) is not None,
+                                                         lambda name: name in self.shortcuts)
         settings.save_local(ROOT / "config.local.toml", changes)
         print("⚙️  settings saved, restarting…")
         self.restart()
@@ -229,16 +246,41 @@ class Assistant:
         m = self.mac
         # AI mode "always": the AI hears everything first. Goodnight, cancel and commands with
         # `run` stay local (the AI may never run those). No AI reachable: handled offline below.
-        local_only = intent.action in ("goodnight", "cancel") or (
+        confirm, self.pending_confirm = self.pending_confirm, None   # anything but "yes" drops it
+        choice, self.menu_choice = self.menu_choice, None             # "Export: Media, Captions. Which one?"
+        if (choice and time.time() - choice[1] < 30 and intent.action in ("open", "menu")
+                and self.menu(intent.target, from_ai=not ai_first, cutoff=60, within=choice[0])):
+            return intent
+        local_only = intent.action in ("goodnight", "cancel", "yes") or (
             intent.action == "custom" and "run" in self.commands[intent.target])
         ai_tried = ai_first and self.ai_handles_everything() and not local_only
         if ai_tried and self.ask_ai(text, offline_ok=True):
             return intent
         if not self.on(FEATURE.get(intent.action)):
             self.say(self.cfg["assistant"]["not_understood"])
+        elif intent.action == "yes":
+            if confirm and time.time() - confirm[1] < 30:
+                confirm[0]()
+            else:
+                self.say("There's nothing to confirm.")
+        elif intent.action == "menu":
+            if not self.menu(intent.target, from_ai=not ai_first):
+                self.say(f"I can't find {intent.target} in the menus.")
+        elif intent.action == "shortcut":
+            self.run_shortcut(intent.target, from_ai=not ai_first)
+        elif intent.action == "open" and text.lower().startswith("run ") and self.find_shortcut(intent.target):
+            self.run_shortcut(intent.target, from_ai=not ai_first)   # "run add artwork": a shortcut wins over an app
+        elif (intent.action == "open" and intent.fallback and self.on("menus") and len(intent.target.split()) <= 4
+                and self.menu(intent.target, from_ai=not ai_first, quiet=True, cutoff=100)):
+            pass                                   # exactly a menu item of the app in front: beats a fuzzy app name
         elif intent.action in ("open", "close"):
             app = self.apps.resolve(intent.target)
-            if not app and intent.fallback and self.on("ai") and not ai_tried:
+            if not app and intent.fallback and self.find_shortcut(intent.target):
+                self.run_shortcut(intent.target, from_ai=not ai_first)   # just its name
+            elif (not app and intent.fallback and self.on("menus") and len(intent.target.split()) <= 4
+                    and self.menu(intent.target, from_ai=not ai_first, quiet=True)):
+                pass                               # "export media": a menu item of the app in front
+            elif not app and intent.fallback and self.on("ai") and not ai_tried:
                 self.ask_ai(text)                  # not a command we know: let the AI try
             elif not app:
                 self.say(f"I can't find {intent.target}")
@@ -256,6 +298,9 @@ class Assistant:
                 app = self.apps.resolve(name)
                 if app:
                     m.open_app(app)
+            for name in c.get("shortcuts", []):
+                if self.on("shortcuts"):
+                    m.run_shortcut(name)
             if c.get("run"):
                 m.run_shell(c["run"])
         elif intent.action == "remind":
@@ -305,6 +350,81 @@ class Assistant:
             self.say(self.cfg["assistant"]["not_understood"])
         return intent
 
+    # ── control inside apps ──
+    def find_shortcut(self, name: str) -> str | None:
+        return menus.find_shortcut(name, self.shortcuts) if self.on("shortcuts") else None
+
+    def run_shortcut(self, name: str, from_ai: bool = False) -> None:
+        """A shortcut can do anything (send a message…), so one the AI picked asks "yes?" first."""
+        found = self.find_shortcut(name)
+        if not found:
+            return self.say(f"I can't find a shortcut called {name}.")
+        if from_ai:
+            self.ask_yes(lambda: self.mac.run_shortcut(found), f"Run your shortcut {found}?")
+            return
+        self.say(f"Running {found}.")
+        self.mac.run_shortcut(found)
+
+    def ask_yes(self, action, question: str) -> None:
+        self.pending_confirm = (action, time.time())
+        self.say(f"{question} Say yes to confirm.")
+
+    def menu(self, spoken: str, from_ai: bool = False, quiet: bool = False, cutoff: float = 80,
+             within: list[list[str]] | None = None) -> bool:
+        """Click the menu item of the app in front that `spoken` means. False if there's none.
+        Risky items (delete, quit, send…) ask "yes?" first, unless you said their exact name.
+        A submenu's name ("export") lists its items and listens for which one (`within`)."""
+        try:
+            app, items = menus.front_menus(ask=not quiet)
+            items = within or items
+        except RuntimeError as e:
+            print(f"  (menus: {e})")
+            if not quiet:
+                self.say(str(e))
+                if "Accessibility" in str(e):
+                    self.mac.open_path("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+            return not quiet
+        path = menus.find(spoken, items, cutoff)
+        if not path:
+            return False
+        if path not in items:                      # a submenu
+            choices = menus.inside(path, items)
+            if len(choices) > 1:
+                names = [c[-1].rstrip(".…") for c in choices[:6]]
+                self.menu_choice = (choices, time.time())
+                self.say(f"{path[-1]}: {', '.join(names)}. Which one?")
+                return True
+            path = choices[0]
+        exact = normalize(spoken) in (normalize(path[-1]), normalize(" ".join(path)), normalize(" ".join(path[1:])))
+        if menus.risky(path) and (from_ai or not exact):
+            self.ask_yes(lambda: self.click_menu(path), f"{menus.spoken(path)}, in {app}?")
+            return True
+        self.click_menu(path)
+        return True
+
+    def menu_sentences(self) -> list[str]:
+        """The front app's menu items as sentences the speech grammar should know right now:
+        "quick export as png", "click quick export as png", and submenu names ("export")."""
+        if not self.on("menus"):
+            return []
+        try:
+            items = menus.front_menus()[1]
+        except RuntimeError:
+            return []
+        names = {normalize(n) for path in items for n in path[1:]}
+        # Also the start of long names: "quick export" for "Quick Export as PNG".
+        names |= {" ".join(n.split()[:k]) for n in names for k in (2, 3) if len(n.split()) > k}
+        return [s for n in names if 0 < len(n.split()) <= 5 for s in (n, f"click {n}")]
+
+    def click_menu(self, path: list[str]) -> None:
+        print(f"  menu: {' > '.join(path)}")
+        if self.mac.dry_run:
+            return
+        try:
+            menus.click(path)
+        except RuntimeError as e:
+            self.say(str(e))
+
     # ── AI ──
     def ai_command_ok(self, command: str) -> bool:
         """Only commands you could say yourself, and never goodnight or your `run` commands."""
@@ -317,6 +437,13 @@ class Assistant:
             return not intent.fallback and self.apps.resolve(intent.target) is not None
         if intent.action == "remind":
             return parse_reminder(command) is not None
+        if intent.action == "shortcut":
+            return self.find_shortcut(intent.target) is not None
+        if intent.action == "menu":                # only items that really exist (risky ones still ask "yes?")
+            try:
+                return menus.find(intent.target, menus.front_menus()[1], cutoff=95) is not None
+            except RuntimeError:
+                return False
         return True
 
     def ai_prompt(self) -> str:
@@ -337,7 +464,22 @@ class Assistant:
                 f"Commands: {', '.join(fixed)}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>, "
                 "remind me in <number> minutes to <message>, remind me at <time> to <message>, "
                 "new project <name>, how long to work, how long to get home, nearest <kind of place>.\n"
-                f"Apps: {', '.join(self.apps.apps)}.")
+                f"Apps: {', '.join(self.apps.apps)}." + self.ai_app_context())
+
+    def ai_app_context(self) -> str:
+        """Your shortcuts and the menus of the app in front, so the AI can act inside apps."""
+        out = ""
+        if self.shortcuts and self.on("shortcuts"):
+            out += f"\nShortcuts (command: run shortcut <name>): {', '.join(self.shortcuts)}."
+        if self.on("menus"):
+            try:
+                app, items = menus.front_menus()
+                # ponytail: the first 300 items; huge menus (Premiere) lose the tail. Upgrade: rank by what was said.
+                out += (f"\nThe app in front is {app}. Its menu items (command: click <menu> > <item>): "
+                        + "; ".join(" > ".join(i) for i in items[:300]) + ".")
+            except RuntimeError:
+                pass
+        return out
 
     def ask_ai(self, text: str, offline_ok: bool = False) -> bool:
         """The AI answers or picks a command. With `offline_ok`, returns False (and says nothing)
@@ -584,13 +726,14 @@ class Assistant:
             listen = self.cfg["listen"]
             self.voice = Voice(ROOT / listen["model_path"], self.wake_phrase, listen["max_seconds"], q,
                                self.apps.spoken_names(), self.phrases, listen.get("use_grammar", True),
-                               self.on("reminders"), self.on("projects"), use_wake)
+                               self.on("reminders"), self.on("projects"), use_wake,
+                               [f"{s} {normalize(n)}" for n in self.shortcuts for s in ("run", "shortcut", "run shortcut")])
         wake_rec = self.voice.new_wake() if use_wake else None
         utterance: list[bytes] = []                   # audio since the wake recognizer's last result
         fed = 0                                       # blocks given to wake_rec since its last Reset()
         self.mac.keep_awake(os.getpid())
         self.start_background()
-        if self.cfg["listen"].get("reply", "speak") == "speak":   # make the replies now, so they play at once
+        if use_wake:                                  # make the replies now, so they play at once
             threading.Thread(target=lambda: [self.mac.render(r) for r in self.replies()], daemon=True).start()
 
         def callback(indata, frames, t, status):
@@ -680,24 +823,20 @@ class Assistant:
     def voice_command(self, audio: list[bytes], said_more: bool = False) -> None:
         """Stage 2. `audio` is what the wake recognizer heard so far (empty after a clap).
         "hey mini, what time is it" in one go (`said_more`): the command is in it, so just read on.
-        Only "hey mini": answer ("Yes, sir?") or beep, then listen for the command.
+        Only "hey mini": answer ("Yes, sir?"), then listen for the command.
         If nothing usable comes, ask once to say it again and listen once more."""
+        self.voice.set_of_the_moment(self.menu_sentences())
         if not said_more:
-            if self.cfg["listen"].get("reply", "speak") == "speak":
-                with self.speak_lock:
-                    self.mac.say_quick(random.choice(self.replies()))
-                audio = []           # it was only the wake phrase
-            else:
-                self.mac.beep()      # short: you may already be talking, so keep the wake audio
-            if not audio:
-                with self.q.mutex:   # don't hear ourselves (or the greeting after a clap)
-                    self.q.queue.clear()
+            with self.speak_lock:
+                self.mac.say_quick(random.choice(self.replies()))
+            audio = []               # it was only the wake phrase
+            with self.q.mutex:       # don't hear ourselves (or the greeting after a clap)
+                self.q.queue.clear()
         if text := self.hear(audio):
             return self.handle_and_follow_up(text)
         self.say("Sorry, could you say that again?")
         with self.q.mutex:           # don't hear ourselves
             self.q.queue.clear()
-        self.mac.beep()
         if text := self.hear([]):
             return self.handle_and_follow_up(text)
         self.say(self.cfg["assistant"]["not_understood"])
@@ -709,15 +848,16 @@ class Assistant:
         for _ in range(3):
             before = self.ai_question
             self.handle(text)
-            if not self.ai_question or self.ai_question is before:   # no new question (or a plain command)
+            if self.pending_confirm or self.menu_choice:   # "Delete, Clip? Say yes" / "Export: …? Which one?"
+                pass
+            elif not self.ai_question or self.ai_question is before:   # no new question (or a plain command)
                 self.ai_question = None
                 return
             with self.q.mutex:       # don't hear its own question
                 self.q.queue.clear()
-            self.mac.beep()
             text = self.hear([])
             if not text:
-                self.ai_question = None
+                self.ai_question = self.pending_confirm = self.menu_choice = None
                 return
 
     def hear(self, audio: list[bytes]) -> str:
@@ -730,13 +870,15 @@ class Assistant:
                 free = self.voice.drop_wake(self.voice.finish_sentence(audio))
                 print(f"  (free listening heard {free!r})")
                 if len(free.split()) >= 2:      # a real command the grammar missed, or a question for the AI
-                    return free if self.on("ai") or not parse(free, self.phrases).fallback else ""
+                    # Unknown words may still be a menu item ("export media") or a shortcut name.
+                    keep = self.on("ai") or self.on("menus") or self.shortcuts or not parse(free, self.phrases).fallback
+                    return free if keep else ""
                 audio = []           # one word or noise (often a scrap of the wake phrase): keep waiting
                 continue
             # Reminder messages and project names can be any words, so re-read the audio without
             # the command-only vocabulary to catch "...to call mom".
             action = parse(text, self.phrases).action if text else ""
-            if action in FREE_TEXT and self.on(FEATURE[action]):
+            if action in FREE_TEXT and self.on(FEATURE[action]) and text not in self.voice.sentences():
                 free = self.voice.finish_sentence(audio)
                 print(f"  (free listening heard {free!r})")
                 start = free.find(text.split()[0])       # skip "hey mini" and anything before the command

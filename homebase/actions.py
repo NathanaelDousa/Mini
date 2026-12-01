@@ -9,7 +9,6 @@ import wave
 from pathlib import Path
 
 IS_MAC = sys.platform == "darwin"
-BEEP = Path(__file__).resolve().parent.parent / "sounds" / "listen.wav"
 
 # JavaScript for Automation via AppKit: needs no System Events permission and returns
 # the .app file names, the same names AppIndex and keep_open use.
@@ -100,9 +99,6 @@ class Mac:
         if Path(path).exists():
             self._run("afplay", str(path), wait=wait)
 
-    def beep(self) -> None:
-        self.play(BEEP, wait=True)
-
     # ── apps ──
     def open_app(self, name: str) -> None:
         self._run("open", "-a", name)
@@ -113,6 +109,10 @@ class Mac:
 
     def quit_app(self, name: str) -> None:
         self.quit_apps([name])
+
+    def run_shortcut(self, name: str) -> None:
+        """One of your Apple Shortcuts (made in the Shortcuts app)."""
+        self._run("shortcuts", "run", name, wait=False)
 
     def run_shell(self, command: str) -> None:
         """A [commands] `run` line from the user's own config, run like in Terminal."""

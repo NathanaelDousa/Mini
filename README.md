@@ -2,7 +2,7 @@
 
 A tiny, offline, clap-and-voice home assistant for macOS. Clap twice, say a command. No cloud, no account, no always-loaded AI model: it runs happily next to Premiere and Photoshop on an 8 GB Mac.
 
-- **🗣️ "Hey mini, …"**: say the wake word and a command in one go ("hey mini, what time is it"), or say "hey mini", wait for the blip, then the command. The wake word costs about 1% of one CPU core, and you can change it in `[wake]`.
+- **🗣️ "Hey mini, …"**: say the wake word and a command in one go ("hey mini, what time is it"), or say "hey mini", wait for its answer ("Yes, sir?"), then the command. The wake word costs about 1% of one CPU core, and you can change it in `[wake]`.
 - **👏👏 Clap twice**: wake the Mac: screen on, plus a greeting if you were away
 - **"hey mini, shut down"** (or "goodnight"): closes your apps (except the ones in `keep_open`), mutes and turns the screen off. Apps with unsaved work still ask you to save, so nothing gets lost. You can also put it on a triple clap in Settings (with a 5-second countdown you cancel by clapping twice); that's off by default because claps go off by accident.
 
@@ -20,6 +20,8 @@ A tiny, offline, clap-and-voice home assistant for macOS. Clap twice, say a comm
 - **"new project retro mac"**: makes `~/Movies/Projects/Retro Mac/` with footage/audio/graphics/music/exports folders, copies your Premiere template (if you set one) and opens it
 - **"Your export … is done"**: said automatically when a new render in a watched folder (by default every project's `exports`) stops growing
 - **"how's the traffic to work"**, "how long to get home", **"where's the nearest supermarket"**: travel times with live traffic and places nearby, through Apple Maps (free, no API key or account). Set your home and work address in the panel's Settings (they stay in your `config.local.toml`; they're sent to Apple only when you ask). The small Swift helper for this builds itself the first time.
+- **Control inside apps** (Accessibility permission, asked once): say a menu item of the app in front, like **"save"**, "undo", "new tab", **"export media"** or "click file > new window". Risky items (delete, quit, send…) ask "Say yes to confirm" unless you said their exact name.
+- **"run add artwork"**: runs one of your Apple Shortcuts (made in the Shortcuts app), so anything with a Shortcuts action (HomeKit lights, Notes, many apps) works by voice. Modes can run shortcuts too.
 - **Schedules**: repeating announcements like "Time to post your Short" every Monday and Thursday at 18:00 (`[[schedule]]` in `config.toml`)
 - When you come home after being away (30+ minutes idle), the first double clap wakes the screen and greets you.
 
@@ -135,7 +137,7 @@ More settings:
 - `greeting`: what it says when you come home
 - `[aliases]`: your own names for apps ("editor" → VS Code)
 - `[goodnight]`: countdown length, which apps stay open, mute and screen off
-- `sounds/`: replace `listen.wav`, `reminder.wav` and `goodnight.wav` with your own sounds
+- `sounds/`: replace `reminder.wav` and `goodnight.wav` with your own sounds
 
 New apps you install later are picked up automatically after a restart.
 
