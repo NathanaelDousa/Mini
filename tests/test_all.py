@@ -869,5 +869,23 @@ check("screens: 'where are they now' uses the mode's names", a.window_screens(["
       {"screens": 2, "apps": {"spotify": 2}})
 helpers.run = real_run
 
+# ── calls: the wake word rests while a call app uses the mic ──
+b = Assistant(load_config(), dry_run=True)
+b.q = object()
+helpers.run = lambda name, *args, **kw: {"call": True, "app": "Zoom"} if name == "calls" else {}
+b.check_call()
+check("call: noticed, shown in status", (b.in_call, b.status()["call"]), ("Zoom", "Zoom"))
+helpers.run = lambda name, *args, **kw: {"call": False, "app": ""}
+b.check_call()
+check("call: hung up", b.in_call, "")
+def broken(*args, **kw):
+    raise RuntimeError("the calls helper couldn't be built")
+helpers.run = broken
+b.check_call()
+check("call: no helper -> no crash, retried later", (b.in_call, b.next_call_check > time.time() + 60), ("", True))
+b.cfg["wake"]["pause_in_calls"] = False
+check("call: setting off -> not watched", b.watch_calls(), False)
+helpers.run = real_run
+
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)

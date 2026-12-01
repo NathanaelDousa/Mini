@@ -34,7 +34,7 @@ from .apps import AppIndex
 from .clap import ClapDetector
 from .commands import OPEN_ENDED, Intent, normalize, parse
 from .reminders import ReminderStore, describe, parse_reminder
-from . import ai, kokoro, maps, menus, server, settings, weather
+from . import ai, helpers, kokoro, maps, menus, server, settings, weather
 from .exports import ExportWatcher, spoken_name
 from .projects import create_project
 from .schedule import due_entries
@@ -96,6 +96,7 @@ class Assistant:
         self.state_lock = threading.Lock()
         self.last_active = 0.0
         self.paused = False                      # microphone off (menu bar / panel)
+        self.in_call = ""                        # the call app while you're in a call: the wake word rests
         self.recent = collections.deque(maxlen=12)   # what was heard and said, for the UIs
         # Small things worth keeping across restarts (saving settings restarts Mini):
         # today's activity chart and the day the disk warning was given.
@@ -178,6 +179,7 @@ class Assistant:
         return {
             "name": a["name"],
             "paused": self.paused,
+            "call": self.in_call,
             "listening": self.q is not None and not self.paused,      # False in --type mode
             "wake": self.wake_phrase if self.on("wake") else "",
             "voice": self.voice_name(),
@@ -696,7 +698,7 @@ class Assistant:
 
     def start_background(self) -> None:
         """Time-based checks and the HTTP endpoint, if their features are on."""
-        if any(self.on(f) for f in ("reminders", "schedule", "exports", "disk")):
+        if any(self.on(f) for f in ("reminders", "schedule", "exports", "disk", "wake")):
             threading.Thread(target=self.background_loop, daemon=True).start()
         if self.on("http"):
             h = self.cfg.get("http", {})
@@ -742,7 +744,7 @@ class Assistant:
             e = self.cfg.get("exports", {})
             exports = ExportWatcher(e.get("folders", []), e.get("settle_seconds", 10))
         fired: set = set()
-        self.next_disk_check = 0.0
+        self.next_disk_check = self.next_call_check = 0.0
         while True:
             try:
                 self.background_tick(exports, fired)
@@ -766,9 +768,29 @@ class Assistant:
         if exports:
             for f in exports.poll(now):
                 self.ring("Export done", f.name, f"Your export {spoken_name(f)} is done.", sound=False)
+        if self.watch_calls() and now >= self.next_call_check:
+            self.next_call_check = now + 3
+            self.check_call()
         if self.on("disk") and now >= self.next_disk_check:
             self.next_disk_check = now + 600
             self.check_disk()
+
+    # ── calls ──
+    def watch_calls(self) -> bool:
+        return self.on("wake") and self.q is not None and self.cfg.get("wake", {}).get("pause_in_calls", True)
+
+    def check_call(self) -> None:
+        """A call app using the mic (ui/Calls.swift): the wake word rests until it hangs up, so
+        talk in a call can't wake Mini. Claps and reminders keep working."""
+        try:
+            app = helpers.run("calls", timeout=5)["app"]
+        except (RuntimeError, OSError, subprocess.TimeoutExpired, KeyError, TypeError) as e:
+            print(f"  (call check: {e})")
+            self.next_call_check = time.time() + 300     # e.g. no Xcode tools: don't retry every 3 s
+            return
+        if app != self.in_call:
+            print(f"📞 in a call ({app}): wake word paused" if app else "📞 call ended: wake word on")
+            self.in_call = app
 
     # ── disk space ──
     def free_gb(self) -> int:
@@ -970,6 +992,8 @@ class Assistant:
                     event = det.feed(block[:, 0])
                     self.watch(block, det)
                     action = actions.get(event)
+                    if self.in_call and not action:
+                        continue                              # in a call: claps only
                     if wake_rec and not action:
                         # Stage 1: a tiny recognizer that only knows the wake phrase (cheap to run all day).
                         utterance.append(bytes(block))

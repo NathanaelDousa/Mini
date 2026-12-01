@@ -99,6 +99,9 @@ min_confidence = 0.9
 # Say this before a command: "hey mini, open photoshop". Or say it alone, wait for its answer ("Yes?"),
 # then the command. Two or three syllables that don't come up in normal talk work best.
 phrase = "hey mini"
+# During a call (FaceTime, Zoom, Teams, WhatsApp, Discord, Slack using the mic), the wake word
+# rests so talk in the call can't set it off. Claps and reminders keep working.
+pause_in_calls = true
 
 [ai]
 # "hey mini, ask how many frames is three seconds at 24 fps", or anything Mini doesn't

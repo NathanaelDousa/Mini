@@ -56,7 +56,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func updateIcon() {
         let paused = status?["paused"] as? Bool ?? false
-        let symbol = status == nil ? "waveform.slash" : paused ? "mic.slash" : "waveform"
+        let inCall = !(status?["call"] as? String ?? "").isEmpty
+        let symbol = status == nil ? "waveform.slash" : paused ? "mic.slash" : inCall ? "phone" : "waveform"
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Mini")
         image?.isTemplate = true        // follows the light/dark menu bar
         item.button?.image = image
@@ -76,7 +77,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let paused = s["paused"] as? Bool ?? false
         let listening = s["listening"] as? Bool ?? false
         let wake = s["wake"] as? String ?? ""
-        add(paused ? "Microphone off" : !listening ? "Typing mode"
+        let call = s["call"] as? String ?? ""
+        add(paused ? "Microphone off" : !listening ? "Typing mode" : !call.isEmpty ? "In a call (\(call)): wake word resting"
             : wake.isEmpty ? "Listening" : "Listening for “\(wake)”", nil)
         if listening || paused {
             add(paused ? "Turn microphone on" : "Pause microphone", #selector(togglePause), key: "p")

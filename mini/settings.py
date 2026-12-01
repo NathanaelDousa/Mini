@@ -21,7 +21,7 @@ EDITABLE = {
     "assistant": {"name": str, "owner": str, "rate": int, "tts": ("auto", "piper", "kokoro"),
                   "kokoro_voice": tuple(KOKORO_VOICES),
                   "replies": [str]},
-    "wake": {"phrase": str},
+    "wake": {"phrase": str, "pause_in_calls": bool},
     "places": {"home": str, "work": str},
     "listen": {"device": str, "more_seconds": int, "free_speech": ("vosk", "apple")},
     "clap": {"double": str, "triple": str},
