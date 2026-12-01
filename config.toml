@@ -37,6 +37,8 @@ schedule = true       # repeating announcements from [[schedule]] below
 exports = true        # "your export is done" for new renders in [exports] folders
 projects = true       # "new project retro mac"
 maps = true           # "how's the traffic to work", "nearest supermarket" (Apple Maps, see [places])
+weather = true        # "what's the weather", "will it rain tomorrow" (Open-Meteo, online, no key;
+                      # sends your home's coordinates rounded to ~1 km, never the address)
 shortcuts = true      # "run add artwork": your Apple Shortcuts, also in modes (shortcuts = [...])
 menus = true          # "save", "export media", "click file > new window": the menus of the app in front
                       # (macOS asks once for Accessibility permission)
@@ -134,6 +136,9 @@ device = ""
 # How long to wait for your command after "hey mini" (or a "listen" clap). If nothing usable
 # comes, HOMEBASE asks you to say it again and waits this long once more.
 max_seconds = 8
+# After a command, keep listening this long for another one, no "hey mini" needed (0 = off).
+# Only real commands count then, so talk in the room isn't sent to the AI.
+more_seconds = 5
 model_path = "models/vosk-model-small-en-us-0.15"
 # Restrict speech recognition to command words + your app names (much more accurate)
 use_grammar = true

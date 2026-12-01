@@ -27,13 +27,14 @@ from datetime import date, datetime, timedelta
 from typing import Callable
 from pathlib import Path
 
+from rapidfuzz import fuzz, process
+
 from .actions import IS_MAC, Mac
 from .apps import AppIndex
 from .clap import ClapDetector
 from .commands import Intent, normalize, parse
 from .reminders import ReminderStore, describe, parse_reminder
-from . import ai, kokoro, maps, menus, server, settings
-from .commands import FIXED_PHRASES
+from . import ai, kokoro, maps, menus, server, settings, weather
 from .exports import ExportWatcher, spoken_name
 from .projects import create_project
 from .schedule import due_entries
@@ -46,7 +47,7 @@ FEATURE = {"open": "apps", "close": "apps", "volume": "volume", "time": "time", 
            "lock": "screen", "remind": "reminders", "reminders_list": "reminders",
            "reminders_clear": "reminders", "goodnight": "goodnight", "music": "spotify",
            "disk": "disk", "project": "projects", "ask": "ai", "traffic": "maps", "near": "maps",
-           "menu": "menus", "shortcut": "shortcuts"}
+           "menu": "menus", "shortcut": "shortcuts", "weather": "weather"}
 # Conversation ("let's talk"): only a small rolling history is sent, so a turn costs a few
 # hundred tokens instead of the thousands of the full command/app/menu list.
 TALK_KEEP = 6            # messages kept word for word (three back-and-forths)
@@ -55,6 +56,11 @@ TALK_SUMMARY = 300       # older questions folded into one line of at most this 
 TALK_IDLE = 120          # seconds without a turn before the conversation is forgotten
 TALK_MAX_TOKENS = 150    # cap on each answer
 TALK_END = {"thanks", "thank you", "thanks mini", "thank you mini", "stop", "that s all thanks"}
+# One way to say each command, for the AI (every variant would cost tokens for nothing).
+# Never goodnight: the AI may not run it.
+AI_COMMANDS = ("what time is it, volume up, volume down, mute, unmute, go to sleep, lock, next song, "
+               "previous song, pause the music, play music, what's playing, how much space is left, "
+               "what are my reminders, clear my reminders, what's the weather, weather tomorrow, save, undo, new tab")
 # Commands whose text can be any words, so the audio is re-read without the command vocabulary.
 FREE_TEXT = {"remind", "project", "ask", "near", "menu", "shortcut"}
 
@@ -269,7 +275,30 @@ class Assistant:
     # ── what happens on a command ──
     def handle(self, text: str) -> Intent:
         with self.handle_lock:      # voice, typing and HTTP commands can arrive at the same time
-            return self._handle(text)
+            intent = None
+            for part in self.split_commands(text):   # "what's the weather and close photoshop"
+                intent = self._handle(part)
+            return intent
+
+    def split_commands(self, text: str) -> list[str]:
+        """Several commands in one sentence, split on "and" / "then" / commas, but only when every
+        part is a command we know. "close photoshop and spotify" -> close both. Otherwise the
+        whole text, as is ("remind me to buy milk and eggs", "the difference between rain and snow")."""
+        parts = [p.strip() for p in re.split(r",?\s+(?:and then|and|then|also)\s+|,\s+", text.strip(), flags=re.I) if p.strip()]
+        if len(parts) < 2:
+            return [text]
+        out = []
+        for p in parts:
+            intent = parse(p, self.phrases)
+            if intent.fallback and out and self.apps.resolve(intent.target):   # "...and spotify": same verb
+                verb = parse(out[-1], self.phrases).action
+                if verb not in ("open", "close"):
+                    return [text]
+                p, intent = f"{verb} {p}", parse(f"{verb} {p}", self.phrases)
+            if intent.fallback or intent.action in ("unknown", "ask", "talk"):
+                return [text]
+            out.append(p)
+        return out
 
     def handle_unlocked(self, text: str) -> Intent:
         """For a command decided while already inside handle() (the AI's pick)."""
@@ -382,6 +411,8 @@ class Assistant:
                 self.say(f"This is {now_playing}." if now_playing else "Nothing is playing.")
         elif intent.action == "disk":
             self.say(f"You have {self.free_gb()} gigabytes free.")
+        elif intent.action == "weather":
+            self.weather(intent.target)
         elif intent.action == "traffic":
             self.traffic(intent.target)
         elif intent.action == "near":
@@ -497,9 +528,9 @@ class Assistant:
                 return False
         return True
 
-    def ai_prompt(self) -> str:
-        blocked = {"goodnight", "good night", "night mode", "close everything", "shut everything down"}
-        fixed = [p for p in FIXED_PHRASES if p not in blocked]
+    def ai_prompt(self, text: str = "") -> str:
+        """The full prompt for a one-off AI request. To save tokens, only the apps and menu items
+        that look like what was said go along (not all 100 apps and 300 menu items)."""
         custom = [n for n, c in self.commands.items() if "run" not in c]
         name = self.cfg["assistant"]["name"]
         return (f"You are {name}, a voice assistant on a Mac. The user's words come from speech recognition "
@@ -512,12 +543,12 @@ class Assistant:
                 "Only if you really can't tell what they want, ask one short question back, ending "
                 "with a question mark (the user can answer it). If the words are garbled or clearly not meant for you (background talk, TV), "
                 "leave both empty.\n\n"
-                f"Commands: {', '.join(fixed)}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>, "
+                f"Commands: {AI_COMMANDS}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>, "
                 "remind me in <number> minutes to <message>, remind me at <time> to <message>, "
                 "new project <name>, how long to work, how long to get home, nearest <kind of place>.\n"
-                f"Apps: {', '.join(self.apps.apps)}." + self.ai_app_context())
+                f"Apps: {', '.join(relevant(text, self.apps.apps, 12))}." + self.ai_app_context(text))
 
-    def ai_app_context(self) -> str:
+    def ai_app_context(self, text: str = "") -> str:
         """Your shortcuts and the menus of the app in front, so the AI can act inside apps."""
         out = ""
         if self.shortcuts and self.on("shortcuts"):
@@ -525,9 +556,9 @@ class Assistant:
         if self.on("menus"):
             try:
                 app, items = menus.front_menus()
-                # ponytail: the first 300 items; huge menus (Premiere) lose the tail. Upgrade: rank by what was said.
-                out += (f"\nThe app in front is {app}. Its menu items (command: click <menu> > <item>): "
-                        + "; ".join(" > ".join(i) for i in items[:300]) + ".")
+                paths = relevant(text, [" > ".join(i) for i in items], 25)
+                out += f"\nThe app in front is {app}." + (
+                    f" Menu items that may fit (command: click <menu> > <item>): {'; '.join(paths)}." if paths else "")
             except RuntimeError:
                 pass
         return out
@@ -548,7 +579,7 @@ class Assistant:
         if self.ai_question and time.time() - self.ai_question[2] < 60:   # the answer to its question
             asked = f'(Earlier the user said "{self.ai_question[0]}" and you asked "{self.ai_question[1]}".) {text}'
         self.ai_question = None
-        reply = ai.ask(self.cfg.get("ai", {}), self.ai_prompt(), asked)
+        reply = ai.ask(self.cfg.get("ai", {}), self.ai_prompt(asked), asked)
         wait.cancel()
         if reply is None:
             if offline_ok:
@@ -758,6 +789,20 @@ class Assistant:
             return self.say(f"I couldn't check the traffic: {e}.")
         self.say(maps.traffic_sentence("Getting home" if where == "home" else f"Getting to {where}", r))
 
+    def weather(self, day: str) -> None:
+        home = self.cfg.get("places", {}).get("home")
+        if not home:
+            return self.say("Add your home address in Settings, under Places, so I know where to look.")
+        try:
+            spot = self.state.get("home_coords", {})
+            if spot.get("address") != home:               # ask Apple once, then remember it
+                spot = {"address": home, **maps.where(home)}
+                self.save_state(home_coords=spot)
+            self.say(weather.sentence(weather.forecast(spot["lat"], spot["lon"]), day))
+        except (RuntimeError, OSError, KeyError, ValueError) as e:
+            print(f"  (weather: {e})")
+            self.say("I couldn't get the weather right now.")
+
     def suggest_places(self, typed: str, near: str = "") -> list[str]:
         """For the panel's address fields: Apple's suggestions while you type (what you typed goes to Apple)."""
         typed, near = typed.strip()[:100], near.strip()[:150]
@@ -913,6 +958,8 @@ class Assistant:
                         first = fed - len(audio)                  # block number of audio[0]
                         audio = audio[max(0, int(start * RATE / BLOCK) - first - 3):]
                         print(f"🗣  {self.wake_phrase}!")
+                        if self.mac.kokoro:               # load the voice while you say the command
+                            self.mac.kokoro.warm()
                         self.mac.wake_display()
                         self.unmute_after_goodnight()
                         self.safely(self.voice_command, audio, self.voice.said_more(result))
@@ -986,7 +1033,8 @@ class Assistant:
 
     def handle_and_follow_up(self, text: str) -> None:
         """Run the command; if the AI asked something back, listen for the answer (no wake word
-        needed), at most twice in a row. In a conversation, keep listening until silence or "thanks"."""
+        needed), at most twice in a row. In a conversation, keep listening until silence or "thanks".
+        After a plain command, listen [listen] more_seconds for another one ("…and now close it")."""
         self.ai_question = None
         for turn in range(30):
             before = self.ai_question
@@ -995,7 +1043,15 @@ class Assistant:
                 pass
             elif not self.ai_question or self.ai_question is before or turn >= 2:   # no new question
                 self.ai_question = None
-                return
+                more = self.cfg["listen"].get("more_seconds", 5)
+                if not more:
+                    return
+                with self.q.mutex:
+                    self.q.queue.clear()
+                text = self.hear([], more, commands_only=True)   # only real commands: no AI for stray talk
+                if not text:
+                    return
+                continue
             with self.q.mutex:       # don't hear its own question
                 self.q.queue.clear()
             text = self.hear([])
@@ -1004,9 +1060,10 @@ class Assistant:
                 return
         self.talk = None
 
-    def hear(self, audio: list[bytes]) -> str:
-        """Listen for up to [listen] max_seconds; the command, or "" if nothing usable came."""
-        end = time.time() + self.cfg["listen"]["max_seconds"]
+    def hear(self, audio: list[bytes], seconds: float = 0, commands_only: bool = False) -> str:
+        """Listen for up to `seconds` ([listen] max_seconds); the command, or "" if nothing usable came.
+        `commands_only`: words that aren't a command are ignored (not passed on to the AI)."""
+        end = time.time() + (seconds or self.cfg["listen"]["max_seconds"])
         while time.time() < end:
             text, audio = self.voice.listen(audio, end - time.time())
             print(f"  (commands heard {text!r} in {len(audio) * BLOCK / RATE:.1f} s of audio)")
@@ -1016,6 +1073,8 @@ class Assistant:
                 if len(free.split()) >= 2:      # a real command the grammar missed, or a question for the AI
                     # Unknown words may still be a menu item ("export media") or a shortcut name.
                     keep = self.on("ai") or self.on("menus") or self.shortcuts or not parse(free, self.phrases).fallback
+                    if commands_only:
+                        keep = not parse(free, self.phrases).fallback
                     return free if keep else ""
                 audio = []           # one word or noise (often a scrap of the wake phrase): keep waiting
                 continue
@@ -1059,6 +1118,16 @@ class Assistant:
             text = input("> ")
             if text.strip():
                 self.handle(text)
+
+
+def relevant(text: str, names: list[str], limit: int) -> list[str]:
+    """The names that share words with `text`, best first: what the AI needs, nothing more.
+    No text: all of them (up to `limit` * 4)."""
+    if not text:
+        return names[:limit * 4]
+    hits = process.extract(text.lower(), names, scorer=fuzz.token_set_ratio, processor=str.lower,
+                           score_cutoff=60, limit=limit)
+    return [h[0] for h in hits]
 
 
 def mics() -> list[str]:

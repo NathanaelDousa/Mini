@@ -122,6 +122,12 @@ check("front app's menu item, said in full", heard, ["click quick export as png"
 heard = run(speech(WAKE), silence(1.0), speech("quick export"))
 check("front app's menu item, start of its name (not 'quit photos')",
       bool(heard) and "quick export" in heard[0] and "photos" not in heard[0], True)
+check("two commands in one sentence", run(speech(f"{WAKE}, what is the weather and close photoshop")),
+      ["what is the weather and close photoshop"])
+check("'close photoshop and spotify' (not 'open spotify')", run(speech(WAKE), silence(1.0), speech("close photoshop and spotify")),
+      ["close photoshop and spotify"])
+check("keeps listening after a command (no wake word)",
+      run(speech(f"{WAKE}, open photoshop"), silence(1.5), speech("what time is it")), ["open photoshop", "what time is it"])
 check("traffic question", run(speech(f"{WAKE}, how long to get home")), ["how long to get home"])
 heard = run(speech(f"{WAKE}, where is the nearest supermarket"))
 check("nearest place keeps the free word", bool(heard) and heard[0].endswith("supermarket"), True)

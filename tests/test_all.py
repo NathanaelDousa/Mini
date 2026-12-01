@@ -45,7 +45,8 @@ for text, action, target in [
 # Every phrase the speech grammar allows must parse to a real command (not the "open" fallback).
 PH = grammar_phrases([], list(PHRASES))
 check("every fixed grammar phrase parses",
-      [p for p in PH if "[unk]" not in p and parse(p, PHRASES).action in ("open", "unknown")], [])
+      [p for p in PH if "[unk]" not in p and p not in ("and", "then", "and then", "also")   # glue between commands
+       and parse(p, PHRASES).action in ("open", "unknown")], [])
 check("snap: blended words -> closest phrase", snap("whats play", PH), "what's playing")
 check("snap: leaves reminders alone", snap("remind me in ten minutes", PH), "remind me in ten minutes")
 
@@ -352,7 +353,8 @@ replies = iter([{"command": "", "answer": "Which mode do you mean?"}, {"command"
 asked.clear(); said.clear(); ran.clear()
 ai.ask = lambda c, s, t: asked.append(t) or next(replies)
 a.q = __import__("queue").Queue()
-a.hear = lambda audio: "the relaxed one"
+answers = iter(["the relaxed one", ""])                     # then silence
+a.hear = lambda audio, *_, **__: next(answers)
 a.handle_and_follow_up("let's go into too much")
 check("AI asks back -> it listens and sends the answer with context",
       ("Which mode do you mean?" in asked[1] and asked[1].endswith("the relaxed one")), True)
@@ -414,7 +416,7 @@ a.handle("let's talk")
 a.talk["last"] -= hb.TALK_IDLE + 1
 check("talk: forgotten after 2 minutes idle", a.talking(), False)
 heard = iter(["what is a gimbal", "and is it heavy", ""])   # then silence
-a.hear = lambda audio: next(heard)
+a.hear = lambda audio, *_, **__: next(heard)
 calls.clear()
 ai.ask = fake_ask({"command": "", "answer": "It steadies the camera."})
 a.handle_and_follow_up("let's talk")
@@ -723,6 +725,34 @@ if kokoro.installed(KDIR):                              # the realistic voice ru
     check("kokoro: makes speech in a worker process", wav_out.stat().st_size > 1000 and kv._worker.pid != _os.getpid(), True)
     time.sleep(3)
     check("kokoro: the worker quits when idle (all its memory back)", kv._worker.poll() is not None, True)
+# ── several commands in one sentence ──
+for text, want in [("what's the weather and close photoshop", ["what's the weather", "close photoshop"]),
+                   ("close photoshop and spotify", ["close photoshop", "close spotify"]),
+                   ("volume up, then next song", ["volume up", "next song"]),
+                   ("remind me to buy milk and eggs", ["remind me to buy milk and eggs"]),
+                   ("what's the difference between rain and snow", ["what's the difference between rain and snow"])]:
+    check(f"several commands: {text!r}", m.split_commands(text), want)
+
+# ── weather (Open-Meteo faked) ──
+from homebase import weather
+DATA = {"current": {"temperature_2m": 6.4, "weather_code": 3},
+        "daily": {"temperature_2m_min": [3.2, 5], "temperature_2m_max": [8.6, 7], "precipitation_probability_max": [60, 82],
+                  "weather_code": [61, 63]}}
+check("weather: today", weather.sentence(DATA), "It's 6 degrees and cloudy. Today between 3 and 9, with a 60 percent chance of rain.")
+check("weather: tomorrow ('an 82')", weather.sentence(DATA, "tomorrow"),
+      "Tomorrow it'll be rainy, between 5 and 7 degrees, with an 82 percent chance of rain.")
+looked_up, fetched = [], []
+maps.where = lambda addr: looked_up.append(addr) or {"lat": 52.3731, "lon": 4.8922}
+weather.forecast = lambda lat, lon: fetched.append((lat, lon)) or DATA
+said.clear(); m.handle("what's the weather"); m.handle("will it rain tomorrow")
+check("weather: home looked up once, then remembered", looked_up, ["Damrak 1, Amsterdam"])
+check("weather: spoken", said[0].startswith("It's 6 degrees") and said[1].startswith("Tomorrow"), True)
+
+# ── the AI only gets what fits (tokens) ──
+small, big = m.ai_prompt("how are you"), m.ai_prompt("")
+check("AI prompt: small talk sends no app list", "Adobe" not in small.split("Apps:")[1].split("\n")[0], True)
+check(f"AI prompt: {len(small)} chars for small talk, under 2000", len(small) < 2000, True)
+
 check("settings: home and work can be set", settings.check({"places": {"home": "Damrak 1"}}), {"places": {"home": "Damrak 1"}})
 
 # ── modes put each app on its screen ──

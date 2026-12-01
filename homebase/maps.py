@@ -36,6 +36,11 @@ def traffic_sentence(trip: str, r: dict) -> str:
     return out + f" There's heavy traffic: {more}."
 
 
+def where(address: str) -> dict:
+    """{"lat": 52.37, "lon": 4.89} for an address."""
+    return _ask("where", address)
+
+
 def suggest(typed: str, near: str = "") -> list[str]:
     """Addresses and places matching what's typed so far (Apple's type-ahead), closest to `near` first."""
     return _ask("suggest", typed, near)

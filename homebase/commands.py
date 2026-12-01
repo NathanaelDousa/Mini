@@ -21,6 +21,7 @@ goodnight|good night|night mode|close everything|shut everything down|shut down|
 never mind|cancel|nothing|hello|hi|thanks|thank you
 let's talk|let's chat|talk to me|conversation mode|that's all|that's it|bye|goodbye|stop talking
 yes|yes please|confirm|do it|no|no thanks
+and|then|and then|also
 save|save as|undo|redo|copy|paste|cut|select all|find|print|duplicate|new tab|close tab|new window|close window|new folder|zoom in|zoom out|enter full screen|minimize|reload page|show all tabs|bold|italic|underline
 next|next song|next track|skip|skip this song|previous song|previous track|last song
 pause|pause the music|stop the music|play|play music|play some music|resume|resume the music
@@ -30,6 +31,8 @@ what are my reminders|list my reminders|my reminders|show my reminders
 clear my reminders|clear my timers|cancel my reminders|cancel the timer
 how is the traffic to work|traffic to work|how long to work|how long to get to work|how long does it take to get to work
 how long to get home|how long does it take to get home|how is the traffic home|how long is the drive home
+what's the weather|what is the weather|how is the weather|what's the weather like|weather|the weather|weather today|what's the weather today
+weather tomorrow|what's the weather tomorrow|what is the weather tomorrow|will it rain|will it rain today|will it rain tomorrow|do i need an umbrella
 """.replace("\n", "|").strip("|").split("|")
 # Starts of commands whose rest can be any words: the grammar hears the start, then the
 # audio is re-read without a grammar (see FREE_TEXT in main.py).
@@ -58,7 +61,7 @@ def grammar_phrases(app_names: list[str], custom: list[str], reminders: bool = T
     out = list(FIXED_PHRASES) + list(custom) + list(extra)
     for name in app_names:
         out += [name, f"open {name}", f"open the {name}", f"launch {name}", f"start {name}",
-                f"close {name}", f"quit {name}"]
+                f"close {name}", f"quit {name}", f"and {name}"]      # "close photoshop and spotify"
     out += [f"{s} {c}" for s in MODE_STARTS for c in custom]
     starts = ((FREE_STARTS if reminders else []) + (PROJECT_STARTS if projects else []) + NEAR_STARTS
               + MENU_STARTS + SHORTCUT_STARTS)
@@ -146,6 +149,8 @@ def parse(text: str, custom: dict[str, str] | None = None) -> Intent:
          or re.search(r"^(?:find|where s|where is|is there)?\s*(?:a |an |the )?(.+?)\s+(?:nearby|near me|near here|close by|around here)$", t))
     if m:
         return Intent("near", m.group(1))
+    if re.search(r"\b(weather|rain|umbrella|how (cold|warm|hot) is it|temperature)\b", t):
+        return Intent("weather", "tomorrow" if "tomorrow" in t else "today")
     if re.search(r"\b(disk space|storage|space left|free space|how much space)\b", t):
         return Intent("disk")
     # The name may be missing here: the speech grammar can't hear free words, so the

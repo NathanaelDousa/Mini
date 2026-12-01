@@ -183,11 +183,11 @@
   .field[hidden] { display: none; }
   .inline { display: flex; gap: 8px; align-items: center; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-  .chip { display: inline-flex; align-items: center; gap: 4px; background: var(--soft); border-radius: 999px; padding: 5px 6px 5px 12px; font-size: 13px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; background: var(--soft); border-radius: 999px; padding: 5px 6px 5px 12px; font-size: 13px; }
   .chip button { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; }
   .chip button:hover { background: var(--ink); color: #fff; }
   .chip svg { width: 12px; height: 12px; }
-  .chip select { font: inherit; font-size: 12px; color: var(--ink); background: transparent; border: 0; cursor: pointer; }
+  .chip select { font: inherit; font-size: 12px; color: var(--muted); background: transparent; border: 0; cursor: pointer; width: auto; padding: 0 2px; }
   .buttons { display: flex; align-items: center; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
   .ghost { padding: 12px 18px; border-radius: 999px; color: var(--amber); font-weight: 500; }
   .ghost:hover { background: var(--amber-bg); }
@@ -421,6 +421,9 @@
           <label class="field"><span>Wake phrase</span><input id="sWake" maxlength="30" required placeholder="hey mini"></label>
           <label class="field"><span>What {name} says when you only say the wake phrase (one per line, picked at random; {owner} = your name)</span>
             <textarea id="sReplies" rows="5"></textarea></label>
+          <label class="field"><span>After a command, keep listening for another one</span><select id="sMore">
+            <option value="0">No, say “hey mini” each time</option><option value="3">3 seconds</option>
+            <option value="5">5 seconds</option><option value="8">8 seconds</option></select></label>
           <label class="field"><span>Microphone</span><select id="sMic"></select></label>
           <label class="field"><span>Double clap</span><select id="sDouble"></select></label>
           <label class="field"><span>Triple clap</span><select id="sTriple"></select></label>
@@ -836,6 +839,7 @@
     disk: ["Disk space", "Warns when the disk gets full"], schedule: ["Schedules", "Repeating announcements"],
     exports: ["Exports", "“Your export is done”"], projects: ["Projects", "“New project …” folders"],
     maps: ["Traffic & places", "Apple Maps: travel times, nearest shops"],
+    weather: ["Weather", "Open-Meteo, for your home (online, no key)"],
     shortcuts: ["Shortcuts", "Run your Apple Shortcuts by name"],
     menus: ["App menus", "“Save”, “export media”: menus of the app in front"],
   };
@@ -853,6 +857,7 @@
     options($("sKokoroVoice"), Object.entries(o.kokoro_voices), v.assistant.kokoro_voice || "af_heart");
     options($("sRate"), [["0", "Normal"], ["150", "Slower"], ["215", "Faster"]], String(v.assistant.rate || 0));
     $("sWake").value = v.wake.phrase || "";
+    $("sMore").value = String(v.listen.more_seconds ?? 5);
     $("sReplies").value = (v.assistant.replies || []).join("\n");
     $("sReplies").previousElementSibling.textContent =
       `What ${v.assistant.name} says when you only say the wake phrase (one per line, picked at random; {owner} = your name)`;
@@ -875,6 +880,7 @@
     saved.assistant.tts = v.assistant.tts || "auto";
     saved.assistant.kokoro_voice = v.assistant.kokoro_voice || "af_heart";
     saved.listen.device = match;
+    saved.listen.more_seconds = v.listen.more_seconds ?? 5;
     saved.ai.mode = v.ai.mode || "fallback";
     dirty();
   }
@@ -989,7 +995,7 @@
                    replies: $("sReplies").value.split("\n").map(l => l.trim()).filter(Boolean) },
       wake: { phrase: $("sWake").value.trim().toLowerCase() },
       places: { home: $("sHome").value.trim(), work: $("sWork").value.trim() },
-      listen: { device: $("sMic").value },
+      listen: { device: $("sMic").value, more_seconds: +$("sMore").value },
       clap: { double: $("sDouble").value, triple: $("sTriple").value },
       features, ai,
     };

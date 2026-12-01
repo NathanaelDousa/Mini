@@ -50,14 +50,22 @@ class KokoroVoice:
         self._worker: subprocess.Popen | None = None
         self._lock = threading.Lock()
 
+    def warm(self) -> None:
+        """Start the worker now (it loads the model while you're still talking), without waiting."""
+        with self._lock:
+            self._start()
+
+    def _start(self) -> None:
+        if self._worker is None or self._worker.poll() is not None:
+            self._worker = subprocess.Popen(
+                [sys.executable, "-m", "homebase.kokoro", str(self.folder), str(self.keep)],
+                cwd=Path(__file__).resolve().parent.parent, text=True,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
     def _make(self, text: str, path: str | Path) -> None:
         """One request to the worker (started if it isn't running): `text` into a .wav at `path`."""
         with self._lock:
-            if self._worker is None or self._worker.poll() is not None:
-                self._worker = subprocess.Popen(
-                    [sys.executable, "-m", "homebase.kokoro", str(self.folder), str(self.keep)],
-                    cwd=Path(__file__).resolve().parent.parent, text=True,
-                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self._start()
             req = {"text": text, "path": str(path), "voice": self.voice, "speed": self.speed, "lang": self.lang}
             try:
                 self._worker.stdin.write(json.dumps(req) + "\n")
@@ -107,6 +115,7 @@ def worker(folder: Path, keep: float) -> None:
     options.intra_op_num_threads = 4                  # fastest on an M1 (measured: 8 is slower)
     session = ort.InferenceSession(str(folder / MODEL), options, providers=["CPUExecutionProvider"])
     model = Kokoro.from_session(session, str(folder / VOICE_FILE))
+    model.create("Hi.", voice="af_heart", lang="en-us")   # the first one is slow (~2 s of set-up): do it now
     while select.select([sys.stdin], [], [], keep)[0]:
         line = sys.stdin.readline()
         if not line:

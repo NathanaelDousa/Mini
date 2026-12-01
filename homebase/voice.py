@@ -12,6 +12,7 @@ third, grammar-free recognizer.
 from __future__ import annotations
 
 import json
+import re
 import queue
 import time
 from pathlib import Path
@@ -135,7 +136,8 @@ class Voice:
         if text := self.strip_wake(raw):
             if not self.grammar:              # free listening: take it as it is
                 return text
-            text = snap(text, self.sentences())
+            if not re.search(r"\b(and|then|also)\b", text):   # several commands: keep them all
+                text = snap(text, self.sentences())
             # The grammar forces any speech into its own words ("how tall is the eiffel tower" ->
             # "how tool is the"). Only trust it if that's a sentence we know or a real command.
             if text in self.grammar or text in self.of_the_moment or not parse(text, self.custom).fallback:

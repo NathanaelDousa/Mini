@@ -4,6 +4,7 @@
 //   homebase-maps eta  "<from>" "<to>"        -> {"minutes": 22, "usual": 17, "km": 19.4, "via": "A10"}
 //     usual = the same trip at 3 AM (empty roads), so minutes - usual = the delay from traffic
 //   homebase-maps near "<what>" "<around>"    -> [{"name": "Albert Heijn", "km": 0.4, "address": "…"}, …]
+//   homebase-maps where "<address>"           -> {"lat": 52.37, "lon": 4.89}
 //   homebase-maps suggest "<typed>" "<near>"  -> ["Damrak 1, 1012 LG Amsterdam", …]  (as you type an address;
 //                                                <near> may be "": another address to rank results close to it)
 
@@ -54,7 +55,7 @@ func place(_ query: String) async throws -> MKMapItem {
 struct Failure: Error { let text: String; init(_ text: String) { self.text = text } }
 
 func run(_ args: [String]) async throws -> Any {
-    guard args.count == 3 else { throw Failure("usage: eta <from> <to> | near <what> <around>") }
+    guard args.count >= 2 else { throw Failure("usage: eta <from> <to> | near <what> <around> | where <address> | suggest <typed> <near>") }
     if args[0] == "eta" {
         let from = try await place(args[1]), to = try await place(args[2])
         func request(leaving: Date) -> MKDirections.Request {
@@ -89,6 +90,10 @@ func run(_ args: [String]) async throws -> Any {
         .filter { ($0["km"] as! Double) <= 10 }      // "nearest" means nearby
         .sorted { ($0["km"] as! Double) < ($1["km"] as! Double) }
         .prefix(3).map { $0 }
+    }
+    if args[0] == "where" {
+        let c = try await place(args[1]).placemark.coordinate
+        return ["lat": c.latitude, "lon": c.longitude]
     }
     if args[0] == "suggest" {
         var near: MKCoordinateRegion? = nil

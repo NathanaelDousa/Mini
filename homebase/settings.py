@@ -13,7 +13,7 @@ from pathlib import Path
 from .kokoro import VOICES as KOKORO_VOICES
 
 FEATURES = ["apps", "volume", "time", "screen", "reminders", "goodnight", "welcome", "wake", "ai",
-            "spotify", "disk", "schedule", "exports", "projects", "maps", "shortcuts", "menus", "http"]
+            "spotify", "disk", "schedule", "exports", "projects", "maps", "weather", "shortcuts", "menus", "http"]
 PROVIDERS = ["ollama", "claude", "openai", "deepseek"]
 
 # key -> how to check it: a type, a tuple of allowed values, or a nested dict.
@@ -23,7 +23,7 @@ EDITABLE = {
                   "replies": [str]},
     "wake": {"phrase": str},
     "places": {"home": str, "work": str},
-    "listen": {"device": str},
+    "listen": {"device": str, "more_seconds": int},
     "clap": {"double": str, "triple": str},
     "features": {f: bool for f in FEATURES},
     "ai": {"providers": [PROVIDERS],
