@@ -4,6 +4,8 @@
 //   homebase-maps eta  "<from>" "<to>"        -> {"minutes": 22, "usual": 17, "km": 19.4, "via": "A10"}
 //     usual = the same trip at 3 AM (empty roads), so minutes - usual = the delay from traffic
 //   homebase-maps near "<what>" "<around>"    -> [{"name": "Albert Heijn", "km": 0.4, "address": "…"}, …]
+//   homebase-maps suggest "<typed>" "<near>"  -> ["Damrak 1, 1012 LG Amsterdam", …]  (as you type an address;
+//                                                <near> may be "": another address to rank results close to it)
 
 import MapKit
 
@@ -23,6 +25,32 @@ func place(_ query: String) async throws -> MKMapItem {
     return item
 }
 
+// Apple's type-ahead for addresses (what Maps shows while you type).
+@MainActor final class Suggest: NSObject, MKLocalSearchCompleterDelegate {
+    let completer = MKLocalSearchCompleter()
+    var done: CheckedContinuation<[String], Error>?
+    func run(_ typed: String, near: MKCoordinateRegion?) async throws -> [String] {
+        try await withCheckedThrowingContinuation { c in
+            done = c
+            completer.delegate = self
+            completer.resultTypes = [.address, .pointOfInterest]
+            if let near = near { completer.region = near }
+            completer.queryFragment = typed
+        }
+    }
+    nonisolated func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        MainActor.assumeIsolated { finish(completer) }
+    }
+    func finish(_ completer: MKLocalSearchCompleter) {
+        done?.resume(returning: completer.results.prefix(6).map { r in
+            r.subtitle.isEmpty || r.subtitle == "Search Nearby" ? r.title : "\(r.title), \(r.subtitle)" })
+        done = nil
+    }
+    nonisolated func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        MainActor.assumeIsolated { done?.resume(throwing: error); done = nil }
+    }
+}
+
 struct Failure: Error { let text: String; init(_ text: String) { self.text = text } }
 
 func run(_ args: [String]) async throws -> Any {
@@ -35,10 +63,11 @@ func run(_ args: [String]) async throws -> Any {
             r.departureDate = leaving                  // Apple includes the traffic expected then
             return r
         }
-        var night = Calendar.current.nextDate(after: Date(), matching: DateComponents(hour: 3), matchingPolicy: .nextTime)!
-        if Calendar.current.isDateInWeekend(night) {   // a weekday night, like a normal commute
-            night = Calendar.current.nextWeekend(startingAfter: night)!.end.addingTimeInterval(3 * 3600)
-        }
+        let night: Date = {                            // a weekday night, like a normal commute
+            let n = Calendar.current.nextDate(after: Date(), matching: DateComponents(hour: 3), matchingPolicy: .nextTime)!
+            return Calendar.current.isDateInWeekend(n)
+                ? Calendar.current.nextWeekend(startingAfter: n)!.end.addingTimeInterval(3 * 3600) : n
+        }()
         async let now = MKDirections(request: request(leaving: Date())).calculateETA()
         async let usual = MKDirections(request: request(leaving: night)).calculateETA()
         async let route = MKDirections(request: request(leaving: Date())).calculate()
@@ -61,12 +90,19 @@ func run(_ args: [String]) async throws -> Any {
         .sorted { ($0["km"] as! Double) < ($1["km"] as! Double) }
         .prefix(3).map { $0 }
     }
+    if args[0] == "suggest" {
+        var near: MKCoordinateRegion? = nil
+        if !args[2].isEmpty, let c = try? await place(args[2]).placemark.coordinate {
+            near = MKCoordinateRegion(center: c, latitudinalMeters: 50_000, longitudinalMeters: 50_000)
+        }
+        return try await Suggest().run(args[1], near: near)
+    }
     throw Failure("unknown command \(args[0])")
 }
 
 var output: Any = ["error": "timed out"]
 var finished = false
-Task {
+Task { @MainActor in
     do { output = try await run(Array(CommandLine.arguments.dropFirst())) }
     catch let e as Failure { output = ["error": e.text] }
     catch { output = ["error": error.localizedDescription] }

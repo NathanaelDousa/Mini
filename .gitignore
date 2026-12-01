@@ -10,3 +10,4 @@ HOMEBASE.app/
 state.json
 state.tmp
 bin/
+.claude/

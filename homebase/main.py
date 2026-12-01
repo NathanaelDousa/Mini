@@ -646,6 +646,17 @@ class Assistant:
             return self.say(f"I couldn't check the traffic: {e}.")
         self.say(maps.traffic_sentence("Getting home" if where == "home" else f"Getting to {where}", r))
 
+    def suggest_places(self, typed: str, near: str = "") -> list[str]:
+        """For the panel's address fields: Apple's suggestions while you type (what you typed goes to Apple)."""
+        typed, near = typed.strip()[:100], near.strip()[:150]
+        if len(typed) < 3 or not self.on("maps"):
+            return []
+        try:
+            return maps.suggest(typed, near)
+        except (RuntimeError, OSError) as e:
+            print(f"  (address suggestions: {e})")
+            return []
+
     def nearest(self, what: str) -> None:
         home = self.cfg.get("places", {}).get("home")
         if not home:

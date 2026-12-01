@@ -7,7 +7,8 @@
   GET  /settings  what the panel may edit (API keys only as "saved or not")
   POST /settings  {"settings": {...}, "commands": {...}} -> saved to config.local.toml, restarts
   POST /reminders/delete {"id": "..."}   POST /key {"provider": "deepseek", "key": "..."}
-  POST /preview {"tts": "piper" | "say", "voice": "Daniel"}  -> says a sample line in that voice
+  POST /preview {"tts": "piper" | "kokoro", "voice": "af_heart"}  -> says a sample line in that voice
+  POST /suggest {"q": "damrak 1", "near": "..."}  -> ["Damrak 1, Amsterdam, Netherlands", …] (Apple Maps)
 
 Safety: by default it only listens on this Mac (127.0.0.1). Checking the Host header stops
 websites from reaching it through DNS tricks, and requiring a JSON body for changes stops
@@ -66,7 +67,7 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
                 self.reply(404, {"error": "not found"})
 
         def do_POST(self):
-            if self.path not in ("/do", "/pause", "/settings", "/reminders/delete", "/key", "/preview"):
+            if self.path not in ("/do", "/pause", "/settings", "/reminders/delete", "/key", "/preview", "/suggest"):
                 return self.reply(404, {"error": "unknown address"})
             # A browser page can't send JSON to another site without a CORS preflight, which we
             # never answer, so a website can't fire commands through your browser.
@@ -90,6 +91,8 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
                 if self.path == "/settings":
                     app.save_settings(body)
                     return self.reply(200, {"saved": True, "restarting": True})
+                if self.path == "/suggest":
+                    return self.reply(200, {"suggestions": app.suggest_places(str(body.get("q", "")), str(body.get("near", "")))})
                 if self.path == "/preview":
                     app.preview(str(body.get("tts", "")), str(body.get("voice", "")))
                     return self.reply(200, {"played": True})

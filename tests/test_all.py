@@ -608,9 +608,17 @@ for now, usual, want in [(10, 10, "The roads are clear."), (11, 10, "The roads a
                          (20, 10, "There's heavy traffic: 10 minutes more than usual.")]:
     check(f"traffic: {now} min vs {usual} usual -> {want!r}",
           maps.traffic_sentence("Trip", {"minutes": now, "usual": usual, "km": 5}).endswith(want), True)
+typed = []
+maps.suggest = lambda q, near: typed.append((q, near)) or ["Damrak 1, Amsterdam, Netherlands"]
+check("places: suggestions while typing, near the other address",
+      (m.suggest_places("damrak 1", "Schiphol"), typed), (["Damrak 1, Amsterdam, Netherlands"], [("damrak 1", "Schiphol")]))
+check("places: no lookup for 1-2 letters", m.suggest_places("da"), [])
+check("places: long input is cut off", typed.clear() or (m.suggest_places("x" * 500), len(typed[0][0]))[1], 100)
 def fail(*_):
     raise RuntimeError("Apple Maps didn't answer")
 maps.eta = fail
+maps.suggest = fail
+check("places: Apple Maps down -> no suggestions, no crash", m.suggest_places("damrak 1"), [])
 said.clear()
 m.handle("how long to work")
 check("maps: says what went wrong", said, ["I couldn't check the traffic: Apple Maps didn't answer."])

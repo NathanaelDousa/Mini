@@ -424,9 +424,11 @@
           <label class="field"><span>Triple clap</span><select id="sTriple"></select></label>
         </section>
         <section class="card">
-          <h2>Places</h2><p class="note">For “how's the traffic to work” and “nearest supermarket”. Apple Maps, no key; the addresses go to Apple when you ask.</p>
-          <label class="field"><span>Home address</span><input id="sHome" maxlength="150" placeholder="Street 1, City" autocomplete="street-address"></label>
-          <label class="field"><span>Work address</span><input id="sWork" maxlength="150" placeholder="Street 2, City"></label>
+          <h2>Places</h2><p class="note">For “how's the traffic to work” and “nearest supermarket”. Apple Maps, no key; suggestions come from Apple while you type, and the addresses go to Apple when you ask.</p>
+          <label class="field"><span>Home address</span><input id="sHome" maxlength="150" placeholder="Start typing your address…" list="homeList" autocomplete="off"></label>
+          <datalist id="homeList"></datalist>
+          <label class="field"><span>Work address</span><input id="sWork" maxlength="150" placeholder="Start typing, or a company name…" list="workList" autocomplete="off"></label>
+          <datalist id="workList"></datalist>
         </section>
         <section class="card wide">
           <h2>Features</h2><p class="note">Off means not loaded, and its commands are ignored.</p>
@@ -935,6 +937,21 @@
     document.querySelectorAll("#sProviders [data-p]").forEach(row => {
       const p = row.dataset.p; conf.values.ai[p].model = row.querySelector("[data-model]").value.trim();
       const eff = row.querySelector("[data-effort]"); if (eff) conf.values.ai.claude.effort = eff.value;
+    });
+  }
+  // Places: Apple Maps suggests addresses while you type (after a short pause), near the other address.
+  let suggestTimer;
+  for (const [field, list, other] of [["sHome", "homeList", "sWork"], ["sWork", "workList", "sHome"]]) {
+    $(field).addEventListener("input", e => {
+      clearTimeout(suggestTimer);
+      if (e.inputType === "insertReplacementText" || !e.inputType) return;    // picked a suggestion
+      suggestTimer = setTimeout(async () => {
+        const q = $(field).value.trim();
+        if (q.length < 3) return;
+        const res = await fetch("/suggest", { method: "POST", headers, body: JSON.stringify({ q, near: $(other).value.trim() }) }).catch(() => null);
+        const found = res?.ok ? (await res.json()).suggestions : [];
+        if ($(field).value.trim() === q) $(list).innerHTML = found.map(s => `<option value="${esc(s)}">`).join("");
+      }, 350);
     });
   }
   function formValues() {
