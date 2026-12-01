@@ -18,6 +18,7 @@ FIXED_PHRASES = """
 go to sleep|screen off|lock|lock the screen|lock screen
 goodnight|good night|night mode|close everything|shut everything down|shut down|shutdown
 never mind|cancel|nothing|hello|hi|thanks|thank you
+undo that|undo the last thing|undo what you did|take that back
 what can you do|what can i say|help|what are your commands
 let's talk|let's chat|talk to me|conversation mode|that's all|that's it|bye|goodbye|stop talking
 yes|yes please|confirm|do it|no|no thanks
@@ -119,7 +120,7 @@ def normalize(text: str) -> str:
 FILLER_WORDS = set("the a an it is are my me please right now this that just to of for on in be "
                    "going gonna will do does i you can could hey mini".split())
 # Never guessed: these act on everything (goodnight) or only make sense said exactly.
-NOT_GUESSED = {"goodnight", "cancel", "yes", "talk", "hello", "help", "menu", "open", "unknown"}
+NOT_GUESSED = {"goodnight", "cancel", "yes", "talk", "hello", "help", "undo", "menu", "open", "unknown"}
 
 
 @cache
@@ -190,6 +191,8 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
         return Intent("hello", t)
     if t in {"what can you do", "what can i say", "help", "what are your commands", "what do you do"}:
         return Intent("help")
+    if t in {"undo that", "undo the last thing", "undo what you did", "take that back", "undo it"}:
+        return Intent("undo")              # plain "undo" stays the menu item of the app in front
 
     # Apple Maps: "how's the traffic to work", "how long to get home", "nearest supermarket"
     m = (re.search(r"\b(?:traffic|how long|how far|drive|commute)\b.*?\bto (?:get |go |drive )?(?:to )?(?:the |my )?([a-z][a-z ]*)$", t)

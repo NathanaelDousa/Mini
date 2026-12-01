@@ -97,6 +97,7 @@ class Assistant:
         self.last_active = 0.0
         self.paused = False                      # microphone off (menu bar / panel)
         self.in_call = ""                        # the call app while you're in a call: the wake word rests
+        self.undo_list: list[tuple[str, Callable[[], None], float]] = []   # (what it says, how, when)
         self.recent = collections.deque(maxlen=12)   # what was heard and said, for the UIs
         # Small things worth keeping across restarts (saving settings restarts Mini):
         # today's activity chart and the day the disk warning was given.
@@ -180,6 +181,7 @@ class Assistant:
             "name": a["name"],
             "paused": self.paused,
             "call": self.in_call,
+            "undo": bool(self.undo_list),
             "listening": self.q is not None and not self.paused,      # False in --type mode
             "wake": self.wake_phrase if self.on("wake") else "",
             "voice": self.voice_name(),
@@ -379,22 +381,32 @@ class Assistant:
                 self.say(f"I can't find {intent.target}")
             elif intent.action == "open":
                 self.say(f"Opening {app}")
+                running = m.running_apps()
                 m.open_app(app)
+                if app not in running:
+                    self.undoable(f"Closing {app} again.", lambda: m.quit_app(app))
             else:
                 self.say(f"Closing {app}")
+                running = m.running_apps()
                 m.quit_app(app)
+                if app in running:
+                    self.undoable(f"Opening {app} again.", lambda: m.open_app(app))
         elif intent.action == "custom":
             c = self.commands[intent.target]
             if c.get("say"):
                 self.say(c["say"])
             placed = {}                            # {"Adobe Photoshop 2026": 1}: its window goes to screen 1
+            running, opened = m.running_apps() if c.get("open") else [], []
             for name in c.get("open", []):
                 app = self.apps.resolve(name)
                 if app:
                     m.open_app(app)
+                    opened += [app] if app not in running else []
                     if name in c.get("screens", {}):
                         placed[app] = c["screens"][name]
             m.place_windows(placed)                # after opening: it waits for each window to appear
+            if opened:
+                self.undoable(f"Closing {', '.join(opened)}.", lambda: m.quit_apps(opened))
             for name in c.get("shortcuts", []):
                 if self.on("shortcuts"):
                     m.run_shortcut(name)
@@ -431,6 +443,8 @@ class Assistant:
                 self.say(self.cfg["assistant"]["not_understood"] if intent.target else "What's your question?")
             else:
                 self.ask_ai(intent.target)
+        elif intent.action == "undo":
+            self.undo()
         elif intent.action == "help":
             self.say(self.summary())
         elif intent.action == "hello":
@@ -440,6 +454,20 @@ class Assistant:
         else:
             self.say(self.cfg["assistant"]["not_understood"])
         return intent
+
+    # ── "undo that" ──
+    def undoable(self, said: str, how: Callable[[], None]) -> None:
+        """Remember how to take back what was just done (said when it's undone)."""
+        self.undo_list = [*self.undo_list[-4:], (said, how, time.time())]
+
+    def undo(self) -> None:
+        """Takes back the last thing, if it was in the last 10 minutes (older is surprising)."""
+        self.undo_list = [u for u in self.undo_list if time.time() - u[2] < 600]
+        if not self.undo_list:
+            return self.say("There's nothing I can undo.")
+        said, how, _ = self.undo_list.pop()
+        self.say(said)
+        how()
 
     # ── "what can you do?" ──
     def summary(self) -> str:
@@ -459,7 +487,7 @@ class Assistant:
             out.insert(0, {"feature": "", "label": "Your modes", "on": True,
                            "examples": [f"{n} mode" for n in self.commands]})
         out.append({"feature": "", "label": "Mini itself", "on": True,
-                    "examples": ["what can you do", "never mind", "yes (to confirm)"]})
+                    "examples": ["what can you do", "undo that", "never mind", "yes (to confirm)"]})
         return out
 
     # ── control inside apps ──

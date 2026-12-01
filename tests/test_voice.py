@@ -73,6 +73,7 @@ def run(*parts, ai_on: bool = False, wait: float = 8, settle: float = 1.5) -> li
     c = load_config()
     c["features"].update(http=False, schedule=False, exports=False, disk=False, ai=ai_on)
     c["listen"]["max_seconds"] = wait
+    c["wake"]["pause_in_calls"] = False     # a real call on this Mac would pause the wake word
     a = Assistant(c, dry_run=True)
     replied.clear()
     a.mac.say_quick = replied.append

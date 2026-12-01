@@ -924,5 +924,37 @@ said.clear()
 b.handle("what's the time")
 check("skill handler runs through handle()", said[-1].startswith("It is "), True)
 
+# ── "undo that" ──
+c = Assistant(load_config(), dry_run=True)
+done, said = [], []
+c.say = said.append
+c.mac.running_apps = lambda: ["Finder", "Spotify"]
+c.mac.open_app = lambda app: done.append(("open", app))
+c.mac.quit_apps = lambda apps: done.append(("quit", *apps))
+c.mac.quit_app = lambda app: done.append(("quit", app))
+c.mac.volume = lambda how: done.append(("volume", how))
+c.mac.volume_settings = lambda: (40, False)
+c.mac.set_volume = lambda level, muted: done.append(("set volume", level, muted))
+check("undo: nothing yet", (c.handle("undo that").action, said[-1]), ("undo", "There's nothing I can undo."))
+check("plain 'undo' is still the app's menu item", parse("undo", c.phrases).action, "menu")
+app = c.apps.resolve("photoshop")
+c.handle("open photoshop")
+c.handle("undo that")
+check("undo: closes an app Mini opened", done[-1], ("quit", app))
+c.handle("close spotify")
+c.handle("undo that")
+check("undo: reopens an app Mini closed", done[-1], ("open", c.apps.resolve("spotify")))
+c.handle("mute")
+c.handle("take that back")
+check("undo: restores the volume and mute", done[-1], ("set volume", 40, False))
+c.handle("open finder")                       # already running: nothing to undo
+check("undo: an app that was already open stays open", c.undo_list, [])
+done.clear()
+c.handle("work mode")
+opened = [x for x in done if x[0] == "open"]
+c.handle("undo that")
+check("undo: a mode's apps are closed again", done[-1][1:], tuple(a for _, a in opened if a not in ("Finder", "Spotify")))
+check("undo: status says when there's something to undo", c.status()["undo"], False)
+
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)

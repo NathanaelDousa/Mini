@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -209,6 +210,17 @@ class Mac:
             "unmute": "set volume without output muted",
         }
         self._osa(scripts[how])
+
+    def volume_settings(self) -> tuple[int, bool]:
+        """(output volume 0-100, muted), to put it back later ("undo that")."""
+        if self.dry_run:
+            return 50, False
+        out = subprocess.run(["osascript", "-e", "get volume settings"], capture_output=True, text=True).stdout
+        level = re.search(r"output volume:(\d+)", out)
+        return (int(level.group(1)) if level else 50), "output muted:true" in out
+
+    def set_volume(self, level: int, muted: bool) -> None:
+        self._osa(f"set volume output volume {int(level)}" + (" with output muted" if muted else " without output muted"))
 
     def keep_awake(self, pid: int) -> None:
         """Stop the Mac from sleeping (the screen may still sleep) while we run."""

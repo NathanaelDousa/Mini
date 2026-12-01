@@ -361,6 +361,7 @@
       <div class="actions">
         <button class="white" id="micToggle"><svg><use href="#i-micoff"/></svg><span>Pause mic</span></button>
         <button class="white round" data-do="mute" aria-label="Mute the speakers"><svg><use href="#i-mute"/></svg></button>
+        <button class="white" data-do="undo that" id="undo" hidden title="Take back the last thing Mini did">Undo</button>
         <button class="white" data-open-command><svg><use href="#i-cmd"/></svg>Command</button>
       </div>
       <a class="stack" href="#reminders" aria-label="Next reminder: open Reminders">
@@ -643,6 +644,7 @@
     $("micName").innerHTML = icon("mic") + esc(s.mic || "no mic");
     const canPause = s.listening || s.paused;
     for (const b of [$("micToggle"), $("micTop")]) b.disabled = !canPause;
+    $("undo").hidden = !s.undo;
     $("micToggle").innerHTML = icon(s.paused ? "mic" : "micoff") + `<span>${s.paused ? "Turn mic on" : "Pause mic"}</span>`;
     $("micTop").innerHTML = icon(s.paused ? "micoff" : "mic");
     $("micTop").classList.toggle("off", s.paused);

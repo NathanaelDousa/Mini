@@ -22,4 +22,6 @@ def parse(t: str, guard: bool = True) -> Intent | None:
 
 
 def handle(a, intent: Intent) -> None:
+    level, muted = a.mac.volume_settings()
     a.mac.volume(intent.target)
+    a.undoable("The volume is back.", lambda: a.mac.set_volume(level, muted))
