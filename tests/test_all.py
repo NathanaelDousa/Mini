@@ -725,5 +725,53 @@ if kokoro.installed(KDIR):                              # the realistic voice ru
     check("kokoro: the worker quits when idle (all its memory back)", kv._worker.poll() is not None, True)
 check("settings: home and work can be set", settings.check({"places": {"home": "Damrak 1"}}), {"places": {"home": "Damrak 1"}})
 
+# ── modes put each app on its screen ──
+from homebase import helpers
+modes = settings.check_commands({"edit": {"open": ["Spotify", "Adobe Premiere Pro"], "screens": {"Spotify": 2, "Adobe Premiere Pro": 1}}},
+                                {}, apps)
+check("screens: saved per app", modes["edit"]["screens"], {"Spotify": 2, "Adobe Premiere Pro": 1})
+check("screens: none set -> not written", "screens" in settings.check_commands({"x": {"open": ["Spotify"], "screens": {}}}, {}, apps)["x"], False)
+for bad, why in [({"Spotify": 7}, "screen 7"), ({"Spotify": 0}, "screen 0"), ({"Spotify": "2"}, "a text number"),
+                 ({"Spotify": True}, "on/off"), ({"Brave Browser": 1}, "an app the mode doesn't open"), (["Spotify"], "a list")]:
+    try:
+        settings.check_commands({"x": {"open": ["Spotify"], "screens": bad}}, {}, apps)
+        check(f"screens: refuses {why}", False, True)
+    except ValueError:
+        check(f"screens: refuses {why}", True, True)
+with tempfile.TemporaryDirectory() as d:
+    local = Path(d) / "config.local.toml"
+    settings.save_local(local, {"commands": modes})
+    check("screens: survive saving to config.local.toml", tomllib.loads(local.read_text())["commands"]["edit"]["screens"],
+          {"Spotify": 2, "Adobe Premiere Pro": 1})
+
+cfg = load_config()
+cfg["commands"] = {"edit": {"say": "", "open": ["Spotify", "Brave"], "screens": {"Spotify": 2}}}
+a = Assistant(cfg, dry_run=True)
+a.apps = AppIndex(["Spotify", "Brave Browser"])
+done = []
+a.mac.open_app = lambda app: done.append(("open", app))
+a.mac.place_windows = lambda screens: done.append(("place", screens))
+a.handle("edit mode")
+check("screens: opens every app first, then moves windows (real app names)", done,
+      [("open", "Spotify"), ("open", "Brave Browser"), ("place", {"Spotify": 2})])
+
+calls, said = [], []
+real_run = helpers.run
+helpers.run = lambda name, *args, **kw: calls.append((name, *args)) or {"screens": 1, "moved": [], "skipped": ["Spotify"]}
+wm = Mac("Daniel", dry_run=False)
+wm.say = said.append
+wm._place({"Spotify": 2, "Adobe Photoshop 2026": 1})
+check("screens: asks the helper to move each app", calls, [("windows", "move", "Spotify", "2", "Adobe Photoshop 2026", "1")])
+def no_helper(*_, **__):
+    raise RuntimeError("the windows helper couldn't be built")
+helpers.run = no_helper
+wm._place({"Spotify": 2})
+check("screens: one display, or no helper -> nothing said, no crash", said, [])
+helpers.run = lambda name, *args, **kw: {"screens": 2, "apps": {"Spotify": 2}}
+a.mac.dry_run = False
+check("screens: 'where are they now' uses the mode's names", a.window_screens(["spotify", "Brave"]),
+      {"screens": 2, "apps": {"spotify": 2}})
+helpers.run = real_run
+
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)
