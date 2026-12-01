@@ -135,6 +135,14 @@ model = "gpt-4o-mini"       # check platform.openai.com/docs/models for current 
 [ai.deepseek]
 model = "deepseek-flash"     # or "deepseek-v4-pro": smarter, slower
 
+[ai.prices]
+# For the panel's Usage card: US dollars per million tokens, [in, out]. Rough examples, not
+# looked up live: check your provider's price page and put the real ones in config.local.toml.
+ollama = [0, 0]
+deepseek = [0.28, 0.42]
+claude = [5.0, 25.0]
+openai = [0.15, 0.60]
+
 [listen]
 # Which mic to use: part of its name, e.g. "MacBook" or "USB". Empty = the Mac's default
 # input (careful: AirPods become the default when they connect). Names: ./run.sh --mics

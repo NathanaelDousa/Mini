@@ -351,13 +351,13 @@ for reply, want_said, want_ran in [
     (None, ["Sorry, I couldn't reach the AI."], []),
 ]:
     said.clear(); ran.clear()
-    ai.ask = lambda c, s, t, r=reply: r
+    ai.ask = lambda c, s, t, r=reply, **kw: r
     a.ask_ai("whatever")
     check(f"AI reply {reply} -> runs {want_ran}, says {want_said}", (ran, said), (want_ran, want_said))
 
 said.clear()
 asked = []
-ai.ask = lambda c, s, t: asked.append(t) or {"command": "", "answer": "About 330 metres."}
+ai.ask = lambda c, s, t, **kw: asked.append(t) or {"command": "", "answer": "About 330 metres."}
 real_handle("how tall is the eiffel tower")
 check("not understood -> asks the AI", (asked, said), (["how tall is the eiffel tower"], ["About 330 metres."]))
 cfg["features"]["ai"] = False
@@ -374,12 +374,12 @@ for text, reply, want_asked, want_ran in [
     ("goodnight", {"command": "", "answer": "nope"}, False, ["goodnight"]),          # never goes to the AI
 ]:
     said.clear(); ran.clear(); asked.clear()
-    ai.ask = lambda c, s, t, r=reply: asked.append(t) or r
+    ai.ask = lambda c, s, t, r=reply, **kw: asked.append(t) or r
     a.handle(text)
     check(f"AI always: {text!r} (AI says {reply}) -> asked {want_asked}, ran {want_ran}",
           (bool(asked), ran, len(asked)), (want_asked, want_ran, int(want_asked)))
 said.clear()
-ai.ask = lambda c, s, t: None
+ai.ask = lambda c, s, t, **kw: None
 a.handle("what time is it")
 check("AI always, no AI: 'what time is it' answered offline", said[0].startswith("It is"), True)
 cfg["ai"]["mode"] = "fallback"
@@ -387,7 +387,7 @@ cfg["ai"]["mode"] = "fallback"
 # The AI may ask one question back; voice then listens for the answer, with the context.
 replies = iter([{"command": "", "answer": "Which mode do you mean?"}, {"command": "chill mode", "answer": ""}])
 asked.clear(); said.clear(); ran.clear()
-ai.ask = lambda c, s, t: asked.append(t) or next(replies)
+ai.ask = lambda c, s, t, **kw: asked.append(t) or next(replies)
 a.q = __import__("queue").Queue()
 answers = iter(["the relaxed one", ""])                     # then silence
 a.hear = lambda audio, *_, **__: next(answers)
@@ -403,7 +403,7 @@ for text in ["let's go into chill mode", "switch to work mode", "turn on edit mo
 from mini import main as hb
 calls = []
 def fake_ask(reply):
-    return lambda c, s, msgs, n=300: calls.append((s, [dict(m) for m in msgs] if isinstance(msgs, list) else msgs, n)) or reply
+    return lambda c, s, msgs, n=300, on_usage=None: calls.append((s, [dict(m) for m in msgs] if isinstance(msgs, list) else msgs, n)) or reply
 for text in ["let's talk", "lets chat", "talk to me", "conversation mode"]:
     check(f"parse {text!r} -> talk", parse(text, a.phrases).action, "talk")
 for text in ["that's all", "bye", "goodbye", "stop talking"]:
@@ -457,7 +457,7 @@ calls.clear()
 ai.ask = fake_ask({"command": "", "answer": "It steadies the camera."})
 a.handle_and_follow_up("let's talk")
 check("talk: listens without the wake word until silence", (len(calls), a.talk), (2, None))
-ai.ask = lambda c, s, t, n=300: None
+ai.ask = lambda c, s, t, n=300, **kw: None
 a.handle("let's talk"); said.clear()
 a.handle("why is the sky blue")
 check("talk: no AI reachable -> says so and ends", (said, a.talk), (["Sorry, I couldn't reach the AI, so I can't talk right now."], None))
@@ -886,6 +886,18 @@ check("call: no helper -> no crash, retried later", (b.in_call, b.next_call_chec
 b.cfg["wake"]["pause_in_calls"] = False
 check("call: setting off -> not watched", b.watch_calls(), False)
 helpers.run = real_run
+
+# ── usage: tokens per provider, maps and weather per day, 30 days, estimated cost ──
+b.state = {"usage": {f"2026-10-{d:02d}": {"weather": 1} for d in range(1, 32)}}
+b.cfg["ai"]["prices"] = {"deepseek": [1.0, 2.0]}
+b.count_ai("deepseek", 1000, 500)
+b.count_ai("deepseek", 1000, 500)
+b.count("maps")
+u = b.usage()
+today = u["days"][0]
+check("usage: today's tokens, maps and cost", (today["ai"], today["maps"], today["cost"]), ({"deepseek": [2000, 1000]}, 1, 0.004))
+check("usage: keeps 30 days", len(u["days"]), 30)
+check("usage: in /status", "usage" in b.status(), True)
 
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)

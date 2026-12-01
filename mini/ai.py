@@ -63,10 +63,11 @@ def store_key(provider: str, key: str) -> None:
         raise ValueError("the Keychain didn't accept it")
 
 
-def ask(cfg: dict, system: str, text: str | list[dict], max_tokens: int = 300) -> dict | None:
+def ask(cfg: dict, system: str, text: str | list[dict], max_tokens: int = 300, on_usage=None) -> dict | None:
     """Try each configured provider in order; {"command", "answer"} from the first that works.
     `text` is what you said, or a conversation: [{"role": "user" | "assistant", "content": ...}, ...]
-    ending with the user. Token use is printed when the provider reports it."""
+    ending with the user. Token use is printed when the provider reports it, and passed to
+    on_usage(provider, tokens_in, tokens_out)."""
     messages = [{"role": "user", "content": text}] if isinstance(text, str) else text
     for provider in cfg.get("providers", []):
         key = "" if provider == "ollama" else api_key(provider)
@@ -87,6 +88,8 @@ def ask(cfg: dict, system: str, text: str | list[dict], max_tokens: int = 300) -
                 continue
             if used:
                 print(f"  (AI: {provider} used {used[0]} tokens in, {used[1]} out)")
+                if on_usage:
+                    on_usage(provider, used[0] or 0, used[1] or 0)
             if reply is not None:
                 return {"command": str(reply.get("command") or ""), "answer": str(reply.get("answer") or "")}
         except Exception as e:                     # network, auth, quota, bad JSON: try the next one

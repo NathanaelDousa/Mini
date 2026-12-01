@@ -374,6 +374,11 @@
       <div class="head"><h2 id="actTitle">Recent activity</h2><span class="muted" id="ai">AI off</span></div>
       <div id="items"><div class="empty-note">Nothing yet. Say “hey mini, what time is it”, or type a command.</div></div>
     </section>
+      <section class="card" aria-labelledby="usageTitle" data-show="activity" style="view-transition-name:card-usage">
+        <h2 id="usageTitle">Usage</h2>
+        <p class="note">AI tokens and online requests per day, last 30 days. Costs are estimates from [ai.prices] in config.toml.</p>
+        <div id="usage"><div class="msg">Nothing used yet.</div></div>
+      </section>
       <section class="tiles" id="tiles" aria-label="Modes and controls" data-show="dashboard modes" style="view-transition-name:card-tiles"></section>
       <form class="card" id="modeForm" autocomplete="off" data-show="modes" style="view-transition-name:card-modeform">
         <h2 id="modeFormTitle">New mode</h2>
@@ -650,6 +655,7 @@
     renderActivity(s, $("items"), view === "activity" ? 12 : 6);
     renderTiles(s);
     renderReminders(s);
+    renderUsage(s.usage);
   }
 
   async function refresh() {
@@ -1066,6 +1072,21 @@
     return out;
   }
   let saved = null;
+
+  // ── usage ──
+  const k = n => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+  const usd = c => c ? (c < 0.01 ? "< $0.01" : `$${c.toFixed(2)}`) : "$0";
+  function renderUsage(u) {
+    if (!u || !u.days.length) return;
+    const today = new Date().toLocaleDateString("sv");     // YYYY-MM-DD, like state.json
+    const line = d => {
+      const ai = Object.entries(d.ai).map(([p, [i, o]]) => `${PROVIDER_NAMES[p]?.[0] || p} ${k(i)} in, ${k(o)} out`).join(" · ");
+      return `<div class="check"><span class="dot"></span><div><b>${d.day === today ? "Today" : esc(d.day)}</b>
+        <small>${esc(ai || "no AI")} · ${d.maps} map, ${d.weather} weather</small></div><span class="msg">${usd(d.cost)}</span></div>`;
+    };
+    setHTML($("usage"), u.days.slice(0, 7).map(line).join("") +
+      `<p class="msg">Last 30 days: about ${usd(u.cost_30d)} of AI.</p>`);
+  }
 
   // ── health ──
   async function loadHealth() {

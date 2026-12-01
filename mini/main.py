@@ -194,6 +194,7 @@ class Assistant:
                           "shortcuts": c.get("shortcuts", [])} for n, c in self.commands.items()],
             "reminders": [{"id": r.id, "message": r.message, "due": r.due} for r in self.reminders.upcoming()],
             "recent": list(self.recent),
+            "usage": self.usage(),
         }
 
     def settings(self) -> dict:
@@ -594,7 +595,7 @@ class Assistant:
         if self.ai_question and time.time() - self.ai_question[2] < 60:   # the answer to its question
             asked = f'(Earlier the user said "{self.ai_question[0]}" and you asked "{self.ai_question[1]}".) {text}'
         self.ai_question = None
-        reply = ai.ask(self.cfg.get("ai", {}), self.ai_prompt(asked), asked)
+        reply = ai.ask(self.cfg.get("ai", {}), self.ai_prompt(asked), asked, on_usage=self.count_ai)
         wait.cancel()
         if reply is None:
             if offline_ok:
@@ -675,7 +676,7 @@ class Assistant:
         self.trim_talk()
         wait = threading.Timer(3.0, self.say, ["One moment."])
         wait.start()
-        reply = ai.ask(self.cfg.get("ai", {}), self.talk_prompt(), t["history"], TALK_MAX_TOKENS)
+        reply = ai.ask(self.cfg.get("ai", {}), self.talk_prompt(), t["history"], TALK_MAX_TOKENS, on_usage=self.count_ai)
         wait.cancel()
         t["last"] = time.time()
         if reply is None:
@@ -807,6 +808,35 @@ class Assistant:
         elif free >= warn + 5 and self.state.get("disk_warned_on"):
             self.save_state(disk_warned_on="")      # space came back: warn again next time it drops
 
+    # ── usage: AI tokens, Apple Maps and weather requests per day (state.json, 30 days) ──
+    def count(self, kind: str, provider: str = "", tokens: tuple[int, int] = (0, 0)) -> None:
+        with self.state_lock:
+            days = self.state.setdefault("usage", {})
+            day = days.setdefault(date.today().isoformat(), {})
+            if provider:
+                used = day.setdefault("ai", {}).setdefault(provider, [0, 0])
+                used[0] += tokens[0]
+                used[1] += tokens[1]
+            else:
+                day[kind] = day.get(kind, 0) + 1
+            for old in sorted(days)[:-30]:
+                del days[old]
+        self.save_state()
+
+    def count_ai(self, provider: str, tokens_in: int, tokens_out: int) -> None:
+        self.count("ai", provider, (tokens_in, tokens_out))
+
+    def usage(self) -> dict:
+        """Per day, newest first, with an estimated cost from [ai.prices] (USD per million tokens)."""
+        prices = self.cfg.get("ai", {}).get("prices", {})
+        days = []
+        for day, d in sorted(self.state.get("usage", {}).items(), reverse=True):
+            ai_used = d.get("ai", {})
+            cost = sum(t[0] * prices.get(p, [0, 0])[0] + t[1] * prices.get(p, [0, 0])[1] for p, t in ai_used.items()) / 1e6
+            days.append({"day": day, "ai": ai_used, "maps": d.get("maps", 0), "weather": d.get("weather", 0),
+                         "cost": round(cost, 4)})
+        return {"days": days, "cost_30d": round(sum(d["cost"] for d in days), 4)}
+
     def remember(self, entry: dict) -> None:
         """Recent activity for the panel, kept across restarts like the chart."""
         if self.talk:
@@ -830,6 +860,7 @@ class Assistant:
         if not start:
             return self.say(f"Add your {'work' if where == 'home' else 'home'} address in Settings first.")
         try:
+            self.count("maps")
             r = maps.eta(start, places[where])
         except (RuntimeError, OSError) as e:
             return self.say(f"I couldn't check the traffic: {e}.")
@@ -842,8 +873,10 @@ class Assistant:
         try:
             spot = self.state.get("home_coords", {})
             if spot.get("address") != home:               # ask Apple once, then remember it
+                self.count("maps")
                 spot = {"address": home, **maps.where(home)}
                 self.save_state(home_coords=spot)
+            self.count("weather")
             self.say(weather.sentence(weather.forecast(spot["lat"], spot["lon"]), day))
         except (RuntimeError, OSError, KeyError, ValueError) as e:
             print(f"  (weather: {e})")
@@ -855,6 +888,7 @@ class Assistant:
         if len(typed) < 3 or not self.on("maps"):
             return []
         try:
+            self.count("maps")
             return maps.suggest(typed, near)
         except (RuntimeError, OSError) as e:
             print(f"  (address suggestions: {e})")
@@ -865,6 +899,7 @@ class Assistant:
         if not home:
             return self.say("Add your home address in Settings first, so I know where to look.")
         try:
+            self.count("maps")
             found = maps.nearby(what, home)
         except (RuntimeError, OSError) as e:
             return self.say(f"I couldn't search the map: {e}.")
