@@ -59,8 +59,11 @@ def store_key(provider: str, key: str) -> None:
         raise ValueError("the Keychain didn't accept it")
 
 
-def ask(cfg: dict, system: str, text: str) -> dict | None:
-    """Try each configured provider in order; {"command", "answer"} from the first that works."""
+def ask(cfg: dict, system: str, text: str | list[dict], max_tokens: int = 300) -> dict | None:
+    """Try each configured provider in order; {"command", "answer"} from the first that works.
+    `text` is what you said, or a conversation: [{"role": "user" | "assistant", "content": ...}, ...]
+    ending with the user. Token use is printed when the provider reports it."""
+    messages = [{"role": "user", "content": text}] if isinstance(text, str) else text
     for provider in cfg.get("providers", []):
         key = "" if provider == "ollama" else api_key(provider)
         if not key and provider != "ollama":
@@ -69,14 +72,17 @@ def ask(cfg: dict, system: str, text: str) -> dict | None:
         p = cfg.get(provider, {})
         try:
             if provider == "ollama":
-                reply = _ollama(cfg.get("ollama", {}), system, text, cfg.get("timeout", 15))
+                reply, used = _ollama(cfg.get("ollama", {}), system, messages, max_tokens, cfg.get("timeout", 15))
             elif provider == "claude":
-                reply = _claude(key, p, system, text, cfg.get("timeout", 15))
+                reply, used = _claude(key, p, system, messages, cfg.get("timeout", 15))
             elif provider in OPENAI_STYLE:
-                reply = _openai_style(OPENAI_STYLE[provider], key, p, system, text, cfg.get("timeout", 15))
+                reply, used = _openai_style(OPENAI_STYLE[provider], key, p, system, messages, max_tokens,
+                                            cfg.get("timeout", 15))
             else:
                 print(f"  (AI: unknown provider {provider!r})")
                 continue
+            if used:
+                print(f"  (AI: {provider} used {used[0]} tokens in, {used[1]} out)")
             if reply is not None:
                 return {"command": str(reply.get("command") or ""), "answer": str(reply.get("answer") or "")}
         except Exception as e:                     # network, auth, quota, bad JSON: try the next one
@@ -84,35 +90,40 @@ def ask(cfg: dict, system: str, text: str) -> dict | None:
     return None
 
 
-def _claude(key: str, p: dict, system: str, text: str, timeout: float) -> dict | None:
+def _claude(key: str, p: dict, system: str, messages: list[dict], timeout: float) -> tuple:
     import anthropic                               # optional: ./install.sh --claude
     client = anthropic.Anthropic(api_key=key, timeout=timeout, max_retries=1)
     response = client.beta.messages.create(
         model=p.get("model", "claude-opus-5-5"),
-        max_tokens=2000,
+        max_tokens=2000,                           # room for thinking; the prompt keeps answers short
         system=system,
-        messages=[{"role": "user", "content": text}],
+        messages=messages,
         output_config={"effort": p.get("effort", "low"), "format": {"type": "json_schema", "schema": SCHEMA}},
         # If this model declines a request, the API retries it on a fallback model by itself.
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
     )
+    used = (response.usage.input_tokens, response.usage.output_tokens)
     if response.stop_reason == "refusal":
-        return None
-    return json.loads(next(b.text for b in response.content if b.type == "text"))
+        return None, used
+    return json.loads(next(b.text for b in response.content if b.type == "text")), used
 
 
-def _openai_style(base: str, key: str, p: dict, system: str, text: str, timeout: float) -> dict:
+def _openai_style(base: str, key: str, p: dict, system: str, messages: list[dict], max_tokens: int,
+                  timeout: float) -> tuple:
     body = {
         "model": p["model"],
-        "max_tokens": 300,
+        "max_tokens": max_tokens,
         "response_format": {"type": "json_object"},
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
+        "messages": [{"role": "system", "content": system}, *messages],
     }
     req = urllib.request.Request(f"{p.get('url', base)}/chat/completions", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(json.load(r)["choices"][0]["message"]["content"])
+        out = json.load(r)
+    u = out.get("usage")
+    used = (u.get("prompt_tokens"), u.get("completion_tokens")) if u else None
+    return json.loads(out["choices"][0]["message"]["content"]), used
 
 
 def ollama_running(url: str = OLLAMA_URL) -> bool:
@@ -123,7 +134,7 @@ def ollama_running(url: str = OLLAMA_URL) -> bool:
         return False
 
 
-def _ollama(p: dict, system: str, text: str, timeout: float) -> dict:
+def _ollama(p: dict, system: str, messages: list[dict], max_tokens: int, timeout: float) -> tuple:
     body = {
         "model": p.get("model", "llama3.2:3b"),
         "stream": False,
@@ -131,14 +142,16 @@ def _ollama(p: dict, system: str, text: str, timeout: float) -> dict:
         # How long the model stays in memory after a question. Short, because RAM is shared
         # with Premiere and Photoshop; the next question after that loads it again (a few seconds).
         "keep_alive": p.get("keep_alive", "5m"),
-        "options": {"num_predict": 300},
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
+        "options": {"num_predict": max_tokens},
+        "messages": [{"role": "system", "content": system}, *messages],
     }
     req = urllib.request.Request(f"{p.get('url', OLLAMA_URL)}/api/chat", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=max(timeout, 30)) as r:   # loading the model takes a moment
-            return json.loads(json.load(r)["message"]["content"])
+            out = json.load(r)
+        used = (out.get("prompt_eval_count"), out["eval_count"]) if "eval_count" in out else None
+        return json.loads(out["message"]["content"]), used
     except urllib.error.URLError as e:
         if isinstance(e.reason, ConnectionRefusedError):
             raise RuntimeError("Ollama isn't running (install it from ollama.com, then: ollama pull "

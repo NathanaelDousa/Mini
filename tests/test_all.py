@@ -361,6 +361,69 @@ check("...and stops listening after that", a.ai_question, None)
 for text in ["let's go into chill mode", "switch to work mode", "turn on edit mode", "start stream mode"]:
     check(f"mode said naturally: {text!r}", parse(text, a.phrases).action, "custom")
 
+# ── conversation ("let's talk"): small history, short prompt, same safety ──
+from homebase import main as hb
+calls = []
+def fake_ask(reply):
+    return lambda c, s, msgs, n=300: calls.append((s, [dict(m) for m in msgs] if isinstance(msgs, list) else msgs, n)) or reply
+for text in ["let's talk", "lets chat", "talk to me", "conversation mode"]:
+    check(f"parse {text!r} -> talk", parse(text, a.phrases).action, "talk")
+for text in ["that's all", "bye", "goodbye", "stop talking"]:
+    check(f"parse {text!r} -> cancel", parse(text, a.phrases).action, "cancel")
+cfg["features"]["ai"] = False
+said.clear()
+a.handle("let's talk")
+check("talk with AI off -> says it needs the AI", (a.talk, "needs the AI" in said[0]), (None, True))
+cfg["features"]["ai"] = True
+a.handle("let's talk")
+check("let's talk -> conversation starts", a.talk is not None, True)
+calls.clear(); said.clear()
+ai.ask = fake_ask({"command": "", "answer": "A prime lens has one focal length."})
+a.handle("what is a prime lens")
+system, msgs, max_tokens = calls[0]
+check("talk: short prompt, no app or menu list", ("Apps:" in system, "Commands:" in system, len(system) < 800), (False, False, True))
+check("talk: history and a token cap are sent", (msgs, max_tokens), ([{"role": "user", "content": "what is a prime lens"}], hb.TALK_MAX_TOKENS))
+check("talk: answer spoken", said, ["A prime lens has one focal length."])
+a.handle("and a zoom lens")
+check("talk: the next turn carries the history", [m["role"] for m in calls[1][1]], ["user", "assistant", "user"])
+calls.clear()
+a.handle("what time is it")
+check("talk: a real command runs locally, no tokens", (calls, a.talk is not None), ([], True))
+for i in range(10):                                   # long turns: trimmed, older ones folded into a summary
+    a.handle(f"tell me something long number {i} " + "blah " * 60)
+h = a.talk["history"]
+check("talk: history trimmed by count and characters",
+      (len(h) <= hb.TALK_KEEP, sum(len(m["content"]) for m in h) <= hb.TALK_CHARS, h[0]["role"]), (True, True, "user"))
+check("talk: older turns become a short summary", 0 < len(a.talk["summary"]) <= hb.TALK_SUMMARY, True)
+check("talk: summary goes in the prompt", a.talk["summary"][-20:] in a.talk_prompt(), True)
+check("talk: never written to disk", any(e.get("talk") for e in a.state["recent"]), False)
+ran.clear()
+ai.ask = fake_ask({"command": "pause the music", "answer": ""})
+a.handle("could you shush the tunes")
+check("talk: AI command that passes ai_command_ok runs", ran[-1], "pause the music")
+ran.clear(); calls.clear()
+ai.ask = fake_ask({"command": "goodnight", "answer": ""})
+a.handle("turn everything off for the night")
+check("talk: AI can't run goodnight (asks once with the full list, still refused)",
+      (ran, len(calls), "Apps:" in calls[1][0]), (["turn everything off for the night"], 2, True))
+for end in ["thanks", "that's all", "stop", "goodbye"]:
+    a.handle("let's talk")
+    a.handle(end)
+    check(f"talk: {end!r} ends it and clears the history", a.talk, None)
+a.handle("let's talk")
+a.talk["last"] -= hb.TALK_IDLE + 1
+check("talk: forgotten after 2 minutes idle", a.talking(), False)
+heard = iter(["what is a gimbal", "and is it heavy", ""])   # then silence
+a.hear = lambda audio: next(heard)
+calls.clear()
+ai.ask = fake_ask({"command": "", "answer": "It steadies the camera."})
+a.handle_and_follow_up("let's talk")
+check("talk: listens without the wake word until silence", (len(calls), a.talk), (2, None))
+ai.ask = lambda c, s, t, n=300: None
+a.handle("let's talk"); said.clear()
+a.handle("why is the sky blue")
+check("talk: no AI reachable -> says so and ends", (said, a.talk), (["Sorry, I couldn't reach the AI, so I can't talk right now."], None))
+
 # ── control inside apps: menus of the app in front, Apple Shortcuts ──
 from homebase import menus, settings
 ITEMS = [["Premiere Pro", "Settings…", "Export..."], ["File", "Save"], ["File", "Export", "Media…"],
@@ -445,7 +508,8 @@ class FakeAPI(http.server.BaseHTTPRequestHandler):
                     json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
         content = '{"command": "", "answer": "hi"}'
         body = json.dumps({"message": {"content": content}} if self.path == "/api/chat"     # Ollama
-                          else {"choices": [{"message": {"content": content}}]}).encode()
+                          else {"choices": [{"message": {"content": content}}],
+                                "usage": {"prompt_tokens": 120, "completion_tokens": 9}}).encode()
         self.send_response(200)
         self.end_headers()
         self.wfile.write(body)
@@ -472,6 +536,13 @@ check("AI: Ollama, no key needed", reply, {"command": "", "answer": "hi"})
 check("AI: Ollama request (path, no key, schema, model, not streamed)",
       (got[0][0], got[0][1], got[0][2]["format"]["required"], got[0][2]["model"], got[0][2]["stream"]),
       ("/api/chat", None, ["command", "answer"], "llama3.2:3b", False))
+CHAT = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "Hello."}, {"role": "user", "content": "how are you"}]
+for name, pc in [("ollama", {"model": "llama3.2:3b", "url": url}), ("deepseek", {"model": "deepseek-chat", "url": url})]:
+    got.clear()
+    ai.ask({"providers": [name], name: pc}, "system", CHAT, 150)
+    body = got[0][2]
+    check(f"AI: {name} gets the conversation history and the token cap",
+          (body["messages"][1:], body.get("max_tokens", body.get("options", {}).get("num_predict"))), (CHAT, 150))
 closed = socket.socket(); closed.bind(("127.0.0.1", 0)); dead = f"http://127.0.0.1:{closed.getsockname()[1]}"; closed.close()
 reply = ai.ask({"providers": ["ollama", "deepseek"], "ollama": {"url": dead},
                 "deepseek": {"model": "deepseek-chat", "url": url}}, "system", "hello")

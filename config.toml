@@ -108,6 +108,10 @@ timeout = 15            # seconds per provider before trying the next
 # "always":   the AI hears everything first (smarter, ~1-2 s slower per command). Goodnight and
 #             commands with `run` stay local; with no AI reachable, commands still work offline.
 mode = "fallback"
+# "hey mini, let's talk" starts a conversation with the AI: ask follow-ups without the wake word,
+# end with "thanks", "that's all" or silence. Each turn costs tokens, kept small: a short prompt
+# and only the last few turns are sent (not the command list), answers are capped at ~150 tokens.
+# The conversation is kept in memory only and forgotten when it ends or after 2 idle minutes.
 
 [ai.ollama]             # install from ollama.com, then: ollama pull llama3.2:3b
 model = "llama3.2:3b"       # ~2 GB of RAM while loaded; "llama3.2:1b" is ~1 GB, less smart
