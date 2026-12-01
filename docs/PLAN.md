@@ -1,0 +1,88 @@
+# Mini next — plan
+
+One commit per phase. Both suites end with `FAILS: 0` at every commit:
+`./.venv/bin/python tests/test_all.py` and `./.venv/bin/python tests/test_voice.py`.
+English only. Nothing is downloaded without asking first. RAM matters (8 GB M1, shared with Premiere).
+
+## Phase 0 — Favicon
+An inline SVG data URI in `mini/panel.html` (`<link rel="icon">`), drawn from the logo symbol
+`#i-logo` already in the page. Nothing loaded from the internet.
+
+## Phase 1 — Understanding speech (most important)
+**The bug.** "hey mini, what's the latest deepseek model" → the command grammar
+(`Voice.listen` → `heard_command`) forces any speech into the nearest known sentence
+("what is the weather"); `heard_command` trusts it because it is a known sentence, so
+`hear()` never re-reads it freely, and in AI mode "always" the AI gets "what is the weather".
+
+- **1a Bench** `tests/bench_speech.py`: ~60 sentences × several `say` voices (commands,
+  one-breath "hey mini, …" commands, AI questions, call/background talk). For each: what the
+  grammar heard (+ per-word confidence), what free listening heard, and the final text
+  `hear()` returns. Prints a table and totals; `--json` saves a run so before/after compare.
+  It drives `Voice` directly (no real-time fake mic), so a run takes ~1–2 minutes.
+- **1b Don't force questions into commands.** `SetWords(True)` on the command recognizer;
+  a grammar sentence whose words are weakly supported (mean conf below a measured cutoff)
+  becomes `[unk]` → re-read freely. Measured on the bench, keeping real commands at 100%.
+- **1c** When the AI will handle the text (mode "always" or the fallback), `hear()` passes the
+  free transcription instead of the grammar sentence whenever the two disagree.
+- **1d Better free-speech recognizer** for questions: compare a larger Vosk model
+  (`vosk-model-en-us-0.22-lgraph`, ~128 MB) and Whisper (tiny.en / base.en via whisper.cpp or
+  mlx-whisper) on bench accuracy, latency and RAM. Loaded only when needed, in its own
+  process that quits when idle (like `mini/kokoro.py`). **Ask the user before any download.**
+  The small Vosk model stays for the wake word and commands.
+- **1e Smarter matching**: example phrases per intent + fuzzy ranking as a fallback after
+  `parse()` when it only guessed an app name (`fallback=True`) and no app matches. Bench
+  numbers before/after go in this file.
+
+## Phase 2 — Health and setup
+`GET /health`: microphone (device; permission via a short open of the input stream),
+Accessibility (`menus` helper), Automation (System Events/Spotify, via a harmless
+`osascript`), AI keys (saved or not, never the key) and Ollama, voices installed (Piper,
+Kokoro), Xcode tools (`xcrun --find swiftc`), disk, autostart (LaunchAgent plist present).
+Each item: ok/warn, a short fix hint and, where possible, an `x-apple.systempreferences:` link.
+Panel: a "Health" card. Then a first-run wizard in the panel: your name, mic level, clap
+meter (ClapDetector), and a "say hey mini" test that shows the wake-word confidence
+(`/setup/listen` endpoint that records a few seconds while Mini's own mic is paused).
+
+## Phase 3 — Pause during calls
+A Swift helper `ui/Calls.swift`: running call apps (FaceTime, zoom.us, Teams, WhatsApp,
+Discord, Slack) + CoreAudio `kAudioDevicePropertyDeviceIsRunningSomewhere` on the default
+input (another process is using the mic). Checked every few seconds in the background loop;
+while a call is on, the wake word is ignored (claps and reminders still work). Shown in
+`/status` (panel + `ui/MiniMenu.swift`). Setting `[wake] pause_in_calls` (on by default).
+Mini's own input stream also makes the device "running", so the check counts only a call app
+being in front-ish *and* the mic in use, or a call app with a known meeting window.
+
+## Phase 4 — Usage counter
+`ai.ask` returns usage per provider; Assistant adds it to `state.json` `usage[day]`
+(tokens in/out per provider, maps and weather requests), keeps 30 days. A small price table in
+`config.toml` `[ai.prices]` (USD per million tokens, editable) gives an estimated cost.
+Panel card "Usage".
+
+## Phase 5 — "what can you do?"
+An intent `help`: a short spoken summary of the features that are on. A Commands page in the
+panel listing what can be said, from the same examples as Phase 6.
+
+## Phase 6 — Skills
+`mini/skills/<name>.py` per feature: `PHRASES` (grammar), `EXAMPLES` (help/Commands page/AI
+prompt), `FEATURE` + `LABEL`, `parse(t)` → Intent or None, `handle(assistant, intent)`.
+`mini/skills/__init__.py` collects them. Migrated step by step where it shrinks code
+(weather, disk, time, music, volume, screen…), keeping behaviour identical; the panel gets
+feature labels from `/settings`. CONTRIBUTING.md: "write a skill".
+
+## Phase 7 — "undo that"
+A small undo stack on the Assistant: open app → quit it, close app → reopen, volume/mute →
+restore previous level, a mode → quit the apps it opened. "undo that" / panel button.
+("undo" alone stays the menu item of the app in front.)
+
+## Phase 8 — Install and update
+`./run.sh --update`: git pull, pip install -r requirements.txt, rebuild built helpers and
+Mini.app, restart if running. `packaging/mini.rb` Homebrew formula draft. README install for
+non-developers.
+
+## Phase 9 — CI
+`.github/workflows/test.yml` on `macos-latest`: `tests/test_all.py`. `test_voice.py` too,
+with the small Vosk model (~40 MB) cached by `actions/cache` and downloaded from
+alphacephei.com on a miss.
+
+## Results
+(filled in as phases land)
