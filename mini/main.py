@@ -93,6 +93,7 @@ class Assistant:
         self.menu_choice: tuple[list[list[str]], float] | None = None   # (submenu items, when) waiting for "which one"
         self.speak_lock = threading.Lock()
         self.handle_lock = threading.Lock()
+        self.state_lock = threading.Lock()
         self.last_active = 0.0
         self.paused = False                      # microphone off (menu bar / panel)
         self.recent = collections.deque(maxlen=12)   # what was heard and said, for the UIs
@@ -232,6 +233,8 @@ class Assistant:
         voice_k = self.kokoro_voice(voice) if tts == "kokoro" else None
         if tts == "kokoro" and not voice_k:
             raise ValueError("Kokoro isn't installed")
+        if voice_k:
+            voice_k.keep = 5                       # a sample: its ~280 MB worker quits right after
         with self.speak_lock:
             Mac(a["voice"], self.mac.dry_run, a.get("rate", 0), piper, voice_k).say(f"Hi, I'm {a['name']}. This is how I sound.")
 
@@ -338,8 +341,8 @@ class Assistant:
         elif intent.action == "yes":
             if confirm and time.time() - confirm[1] < 30:
                 confirm[0]()
-            else:
-                self.say("There's nothing to confirm.")
+            else:                                  # a "yeah" in the room, nothing was asked: say nothing
+                print("  (yes, but nothing to confirm)")
         elif intent.action == "menu":
             if not self.menu(intent.target, from_ai=not ai_first):
                 self.say(f"I can't find {intent.target} in the menus.")
@@ -730,25 +733,33 @@ class Assistant:
             e = self.cfg.get("exports", {})
             exports = ExportWatcher(e.get("folders", []), e.get("settle_seconds", 10))
         fired: set = set()
-        next_disk_check = 0.0
+        self.next_disk_check = 0.0
         while True:
-            now = time.time()
-            if self.on("reminders"):
-                for r in self.reminders.pop_due():
-                    self.ring("Reminder", r.message, f"Reminder: {r.message}")
-            if self.on("schedule"):
-                for e in due_entries(self.cfg.get("schedule", []), datetime.now(), fired):
-                    if e.get("say"):
-                        self.ring("Mini", e["say"], e["say"])
-                    if e.get("do"):
-                        self.handle(e["do"])
-            if exports:
-                for f in exports.poll(now):
-                    self.ring("Export done", f.name, f"Your export {spoken_name(f)} is done.", sound=False)
-            if self.on("disk") and now >= next_disk_check:
-                next_disk_check = now + 600
-                self.check_disk()
+            try:
+                self.background_tick(exports, fired)
+            except Exception:                  # one bad export folder or schedule entry must not stop reminders
+                import traceback
+                traceback.print_exc()
             time.sleep(1)
+
+    def background_tick(self, exports, fired: set) -> None:
+        """One second of the background thread: reminders, schedule, exports, disk."""
+        now = time.time()
+        if self.on("reminders"):
+            for r in self.reminders.pop_due():
+                self.ring("Reminder", r.message, f"Reminder: {r.message}")
+        if self.on("schedule"):
+            for e in due_entries(self.cfg.get("schedule", []), datetime.now(), fired):
+                if e.get("say"):
+                    self.ring("Mini", e["say"], e["say"])
+                if e.get("do"):
+                    self.handle(e["do"])
+        if exports:
+            for f in exports.poll(now):
+                self.ring("Export done", f.name, f"Your export {spoken_name(f)} is done.", sound=False)
+        if self.on("disk") and now >= self.next_disk_check:
+            self.next_disk_check = now + 600
+            self.check_disk()
 
     # ── disk space ──
     def free_gb(self) -> int:
@@ -773,10 +784,11 @@ class Assistant:
         self.save_state(recent=[e for e in self.recent if not e.get("talk")])
 
     def save_state(self, **changes) -> None:
-        self.state.update(changes)
-        tmp = self.state_path.with_suffix(".tmp")   # write then swap: a crash can't leave half a file
-        tmp.write_text(json.dumps(self.state))
-        tmp.replace(self.state_path)
+        with self.state_lock:                       # voice, panel and reminders may save at once
+            self.state.update(changes)
+            tmp = self.state_path.with_suffix(".tmp")   # write then swap: a crash can't leave half a file
+            tmp.write_text(json.dumps(self.state))
+            tmp.replace(self.state_path)
 
     # ── Apple Maps (maps.py) ──
     def traffic(self, where: str) -> None:

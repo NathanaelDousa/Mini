@@ -159,4 +159,8 @@ def _value(v) -> str:
         return repr(v)
     if isinstance(v, list):
         return "[" + ", ".join(_value(x) for x in v) + "]"
-    return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    # TOML basic string: escape backslash, quote and every control character (a pasted tab would
+    # otherwise make config.local.toml unreadable, and Mini wouldn't start).
+    out = str(v).replace("\\", "\\\\").replace('"', '\\"')
+    out = "".join(f"\\u{ord(c):04x}" if ord(c) < 32 or ord(c) == 127 else c for c in out)
+    return '"' + out + '"'

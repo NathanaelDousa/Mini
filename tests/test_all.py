@@ -453,7 +453,7 @@ clicked.clear(); said.clear()
 a.handle("yes")
 check("menus: 'yes' clicks what it asked about", clicked, [["File", "Close Project"]])
 a.handle("yes")
-check("menus: a second 'yes' does nothing", said[-1], "There's nothing to confirm.")
+check("menus: a second 'yes' does nothing (and stays quiet)", (clicked, said), ([["File", "Close Project"]], []))
 a.handle("click close the project"); clicked.clear()
 a.handle("what time is it"); a.handle("yes")
 check("menus: another command in between cancels the question", clicked, [])
@@ -753,6 +753,36 @@ small, big = m.ai_prompt("how are you"), m.ai_prompt("")
 check("AI prompt: small talk sends no app list", "Adobe" not in small.split("Apps:")[1].split("\n")[0], True)
 check(f"AI prompt: {len(small)} chars for small talk, under 2000", len(small) < 2000, True)
 
+# ── bug-hunt fixes ──
+toml_text = settings.dumps({"assistant": {"name": "Mi\tni", "greeting": "line\u0001 \"quoted\" back\\slash"}})
+check("settings: tabs and control characters still give valid TOML",
+      tomllib.loads(toml_text)["assistant"], {"name": "Mi\tni", "greeting": "line\u0001 \"quoted\" back\\slash"})
+from mini import schedule as sched_mod
+from mini.exports import ExportWatcher
+fired_test: set = set()
+check("schedule: a bad 'at' is skipped, not a crash",
+      sched_mod.due_entries([{"at": "6pm", "say": "x"}, {"at": "18:00", "say": "y"}],
+                            datetime(2026, 12, 1, 18, 0), fired_test), [{"at": "18:00", "say": "y"}])
+with tempfile.TemporaryDirectory() as d:
+    (Path(d) / "not-a-folder.mp4").write_text("x")
+    check("exports: a pattern that matches a file doesn't crash", ExportWatcher([f"{d}/*"]).poll(1e12), [])
+saved_errors = []
+m2 = Assistant(load_config(), dry_run=True)
+m2.state_path = Path(tempfile.mkdtemp()) / "state.json"
+def saver(n):
+    try:
+        for i in range(40):
+            _real_save_state(m2, **{f"k{n}": i})
+    except Exception as e:
+        saved_errors.append(e)
+threads = [__import__("threading").Thread(target=saver, args=(n,)) for n in range(6)]
+[t.start() for t in threads]; [t.join() for t in threads]
+check("state.json: 6 threads saving at once, no errors and valid JSON",
+      (saved_errors, [json.loads(m2.state_path.read_text())[f"k{n}"] for n in range(6)]), ([], [39] * 6))
+m2.say = said_m2 = []
+m2.say = lambda text: said_m2.append(text)
+m2.handle("yes")
+check("a 'yes' with nothing to confirm stays quiet", said_m2, [])
 check("settings: home and work can be set", settings.check({"places": {"home": "Damrak 1"}}), {"places": {"home": "Damrak 1"}})
 
 # ── modes put each app on its screen ──

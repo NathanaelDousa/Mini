@@ -18,7 +18,13 @@ def due_entries(entries: list[dict], now: datetime, fired: set) -> list[dict]:
     out = []
     for i, e in enumerate(entries):
         days = [d[:3].lower() for d in e.get("days", [])] or DAYS
-        hour, minute = (int(x) for x in e["at"].split(":"))
+        try:
+            hour, minute = (int(x) for x in str(e.get("at", "")).split(":"))
+        except ValueError:                         # at = "6pm" or missing: skip it (and say why once)
+            if (i, "bad") not in fired:
+                fired.add((i, "bad"))
+                print(f"  (schedule entry {i + 1}: 'at' must look like \"18:00\")")
+            continue
         key = (i, now.date())
         if DAYS[now.weekday()] in days and (now.hour, now.minute) == (hour, minute) and key not in fired:
             fired.add(key)

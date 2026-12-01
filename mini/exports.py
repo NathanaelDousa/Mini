@@ -22,8 +22,13 @@ class ExportWatcher:
         self.seen = set(self._files())
 
     def _files(self) -> list[Path]:
-        return [p for pattern in self.patterns for d in glob.glob(pattern) for p in Path(d).iterdir()
-                if p.suffix.lower() in EXTENSIONS and not p.name.startswith(".")]
+        out = []
+        for d in (d for pattern in self.patterns for d in glob.glob(pattern)):
+            try:
+                out += [p for p in Path(d).iterdir() if p.suffix.lower() in EXTENSIONS and not p.name.startswith(".")]
+            except OSError:                    # a file matched the pattern, or no permission: skip it
+                pass
+        return out
 
     def poll(self, now: float) -> list[Path]:
         """Call often; returns files that just finished. Only looks at the disk every `interval` s."""

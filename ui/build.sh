@@ -4,6 +4,8 @@
 set -e
 cd "$(dirname "$0")/.."
 DIR="$(pwd)"
+# The folder goes into XML (a plist): "&", "<" and ">" in its path must be escaped.
+XDIR="$(printf '%s' "$DIR" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')"
 APP=Mini.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
@@ -18,7 +20,7 @@ cat > "$APP/Contents/Info.plist" <<PL
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSUIElement</key><true/>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
-  <key>MiniDir</key><string>$DIR</string>
+  <key>MiniDir</key><string>$XDIR</string>
 </dict></plist>
 PL
 codesign --force --sign - "$APP" >/dev/null 2>&1   # ad-hoc signature: required on Apple Silicon

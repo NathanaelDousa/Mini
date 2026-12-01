@@ -53,6 +53,18 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
                 return True
             return False
 
+        def handle_one_request(self):
+            """Any unexpected error becomes a JSON 500 the panel can show, not a dropped connection."""
+            try:
+                super().handle_one_request()
+            except Exception as e:
+                import traceback
+                traceback.print_exc()
+                try:
+                    self.reply(500, {"error": f"Mini hit a problem: {type(e).__name__}"})
+                except Exception:
+                    pass
+
         def do_GET(self):
             path = self.path.split("?")[0]          # "/?token=..." is still the panel
             if path in ("/", "/index.html"):
@@ -77,7 +89,9 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
             if self.refused():
                 return
             try:
-                length = min(int(self.headers.get("Content-Length", 0)), 10_000)
+                if int(self.headers.get("Content-Length", 0)) > 100_000:
+                    return self.reply(413, {"error": "too big (max 100 KB)"})
+                length = max(0, int(self.headers.get("Content-Length", 0)))
                 body = json.loads(self.rfile.read(length) or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError

@@ -674,7 +674,9 @@
     };
     const animate = view !== next && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (view !== next) window.scrollTo({ top: 0 });
-    animate ? document.startViewTransition(apply) : apply();
+    if (!animate || document.hidden) return apply();
+    const t = document.startViewTransition(apply);
+    for (const p of [t.ready, t.finished, t.updateCallbackDone]) p.catch(() => {});   // skipped (quick clicks): fine
   }
   function heading(s) {
     if (view !== "dashboard") {
