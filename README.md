@@ -1,8 +1,8 @@
-# <img src="assets/homebase-logo.png" alt="" width="36" height="36" align="middle"> HOMEBASE
+# <img src="assets/homebase-logo.png" alt="" width="36" height="36" align="left"> Mini
 
 ![Your Mac, hands-free. A voice prompt reads “Hey Mini, edit mode”](assets/homebase-banner.webp)
 
-**An offline-first voice and clap assistant for macOS.** Say “Hey Mini, edit mode” to open your editing apps, ask for a reminder while you work, or clap twice to wake your display. HOMEBASE recognizes speech on your Mac and runs everyday commands without an account or a cloud AI service.
+**An offline-first voice and clap assistant for macOS.** Say “Hey Mini, edit mode” to open your editing apps, ask for a reminder while you work, or clap twice to wake your display. Mini recognizes speech on your Mac and runs everyday commands without an account or a cloud AI service.
 
 [Quickstart](#quickstart) · [Voice commands](#voice-commands) · [Configuration](#configuration) · [Automation](#automation) · [Contributing](#contributing)
 
@@ -11,8 +11,8 @@
 You’ll need an Apple Silicon Mac, Git, Python 3.11 or newer, and an internet connection for the initial download. If you use [Homebrew](https://brew.sh/), run `brew install python` to install Python. Use a built-in or external microphone for voice and clap control. The optional menu bar app and the Swift helpers for Maps, menus, and window placement require Xcode Command Line Tools (`xcode-select --install`).
 
 ```bash
-git clone https://github.com/NathanaelDousa/homebase.git
-cd homebase
+git clone https://github.com/NathanaelDousa/Mini.git
+cd Mini
 ./install.sh
 ./run.sh
 ```
@@ -29,9 +29,9 @@ To try a command from the terminal with macOS actions simulated:
 
 ### Menu bar and web panel
 
-If you installed the menu bar app, launch it with `open HOMEBASE.app` while HOMEBASE is running. The app shows listening status and gives you quick access to microphone pause, modes, reminders, and typed commands.
+If you installed the menu bar app, launch it with `open HOMEBASE.app` while Mini is running. The app shows listening status and gives you quick access to microphone pause, modes, reminders, and typed commands.
 
-Open the [local web panel](http://127.0.0.1:8765) while HOMEBASE is running. The panel works with either installation option. Use it to run commands, manage modes and reminders, see recent activity, and change settings. To rebuild the menu bar app, run `./ui/build.sh`.
+Open the [local web panel](http://127.0.0.1:8765) while Mini is running. The panel works with either installation option. Use it to run commands, manage modes and reminders, see recent activity, and change settings. To rebuild the menu bar app, run `./ui/build.sh`.
 
 ## Voice commands
 
@@ -43,20 +43,20 @@ Prefix these examples with **“Hey Mini”**. For typed commands, enter the phr
 | “Edit mode” or “work mode” | Opens a configured group of apps, with optional display placement and Apple Shortcuts. |
 | “Remind me in twenty minutes to check the export” | Saves a reminder that survives restarts and plays a sound, shows a notification, and speaks when due. |
 | “Set a timer for ten minutes” or “what are my reminders?” | Starts a timer or lists upcoming reminders. Say “clear my reminders” to remove them. |
-| “New project retro mac” | Creates `~/Movies/Projects/Retro Mac/` with media and export folders. If a template is configured, HOMEBASE copies and opens it. |
+| “New project retro mac” | Creates `~/Movies/Projects/Retro Mac/` with media and export folders. If a template is configured, Mini copies and opens it. |
 | “Save” or “click file > new window” | Selects a menu item in the frontmost app. Requires Accessibility permission. |
 | “Run add artwork” | Runs a shortcut named **Add Artwork** from your Shortcuts library. |
 | “Next song” or “what’s playing?” | Controls Spotify or tells you what’s playing. |
-| “How much space is left?” | Reports free disk space. HOMEBASE can also announce when space drops below the configured threshold. |
+| “How much space is left?” | Reports free disk space. Mini can also announce when space drops below the configured threshold. |
 | “How’s the traffic to work?”, “where’s the nearest supermarket?”, or “will it rain tomorrow?” | Looks up traffic, nearby places, or the forecast after you set your locations under **Settings → Places**. |
 | “Mute”, “lock”, or “go to sleep” | Adjusts audio, locks the screen, or turns off the display. |
 | “Goodnight” or “shut down” | Runs the Goodnight routine. The defaults quit apps outside the keep-open list, mute audio, and turn off the display. |
 
-HOMEBASE also announces new renders once their file size stays stable for the configured interval. The default watch pattern is `~/Movies/Projects/*/exports`. You can add repeating announcements and commands with `[[schedule]]`.
+Mini also announces new renders once their file size stays stable for the configured interval. The default watch pattern is `~/Movies/Projects/*/exports`. You can add repeating announcements and commands with `[[schedule]]`.
 
 ## Configuration
 
-The panel’s **Settings** and **Modes** tabs save overrides to `config.local.toml` and restart HOMEBASE. You can also create that file in the repo root, add just the settings you want to override, and restart manually. [config.toml](config.toml) documents the defaults and available options.
+The panel’s **Settings** and **Modes** tabs save overrides to `config.local.toml` and restart Mini. You can also create that file in the repo root, add just the settings you want to override, and restart manually. [config.toml](config.toml) documents the defaults and available options.
 
 | To change | Where to look |
 | --- | --- |
@@ -100,7 +100,7 @@ Send a one-off command from a shell script, Stream Deck, or Apple Shortcuts:
 
 For Stream Deck, put the command in a `.command` file using the absolute path to `run.sh`. Make the file executable with `chmod +x` and point a **System → Open** action at it.
 
-While HOMEBASE is running, you can also send JSON directly to its HTTP endpoint:
+While Mini is running, you can also send JSON directly to its HTTP endpoint:
 
 ```bash
 curl -X POST http://127.0.0.1:8765/do \
@@ -110,7 +110,7 @@ curl -X POST http://127.0.0.1:8765/do \
 
 The server listens on localhost by default. For access from a trusted private network such as Tailscale, configure `[http].host` and `[http].token` and send the token in the `X-Homebase-Token` header. Set `http = false` under `[features]` to turn off the HTTP server and panel.
 
-Run `./autostart.sh on` to start HOMEBASE at login, including the menu bar app if it’s built. Run `./autostart.sh off` to stop it and remove the login entries. When using autostart, check `homebase.log` for startup output.
+Run `./autostart.sh on` to start Mini at login, including the menu bar app if it’s built. Run `./autostart.sh off` to stop it and remove the login entries. When using autostart, check `homebase.log` for startup output.
 
 ## Troubleshooting
 
@@ -118,8 +118,8 @@ Run `./autostart.sh on` to start HOMEBASE at login, including the menu bar app i
 | --- | --- |
 | The microphone doesn’t respond | Check **System Settings → Privacy & Security → Microphone**. Run `./run.sh --mics` and select your input under **Settings** or `[listen].device`. |
 | Claps are missed or ordinary sounds trigger them | Run `./run.sh --calibrate`, then clap, talk, and type. For missed claps, try lowering `threshold` or `min_sharpness`. For false triggers, try raising them or lowering `max_clap_length`. |
-| The display doesn’t wake | HOMEBASE needs the Mac itself to be awake to hear a clap. Listening mode keeps the Mac awake through idle periods while allowing the display to sleep. |
-| An app name is misheard | Run `./run.sh --apps` to see which apps HOMEBASE found, then add a spoken alias such as `"whats app" = "WhatsApp"` under `[aliases]`. Restart to pick up newly installed apps. |
+| The display doesn’t wake | Mini needs the Mac itself to be awake to hear a clap. Listening mode keeps the Mac awake through idle periods while allowing the display to sleep. |
+| An app name is misheard | Run `./run.sh --apps` to see which apps Mini found, then add a spoken alias such as `"whats app" = "WhatsApp"` under `[aliases]`. Restart to pick up newly installed apps. |
 | You want to try commands without a microphone | Run `./run.sh --type`. For a single command with macOS actions simulated, add `--dry-run` to `--do`. |
 
 ## Contributing
