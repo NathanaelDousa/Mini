@@ -899,5 +899,18 @@ check("usage: today's tokens, maps and cost", (today["ai"], today["maps"], today
 check("usage: keeps 30 days", len(u["days"]), 30)
 check("usage: in /status", "usage" in b.status(), True)
 
+# ── "what can you do?" and the Commands page ──
+said.clear()
+b.say = said.append
+b.handle("what can you do")
+check("help: says what it can, briefly", (said[0].startswith("I can open and close apps"), len(said[0].split()) < 60), (True, True))
+lst = b.command_list()
+check("commands page: modes first, every feature listed",
+      (lst[0]["label"], {"weather", "apps", "ai"} <= {f["feature"] for f in lst}), ("Your modes", True))
+check("commands page: every example is a real command",
+      [e for f in lst if f["feature"] not in ("", "menus", "shortcuts", "ai") for e in f["examples"]
+       if parse(e, b.phrases).fallback], [])
+check("settings: feature labels come from Mini", b.settings()["labels"]["weather"][0], "Weather")
+
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)

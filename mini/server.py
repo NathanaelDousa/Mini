@@ -10,6 +10,7 @@
   POST /windows {"apps": ["Spotify"]} -> {"screens": 2, "apps": {"Spotify": 2}}: which display each is on
   POST /preview {"tts": "piper" | "kokoro", "voice": "af_heart"}  -> says a sample line in that voice
   POST /suggest {"q": "damrak 1", "near": "..."}  -> ["Damrak 1, Amsterdam, Netherlands", …] (Apple Maps)
+  GET  /commands  everything you can say, per feature (the panel's Commands page)
   GET  /health    [{"name": "Microphone", "ok": true, "detail": "...", "fix": "...", "open": "..."}, ...]
   GET  /setup     live mic level, the last loud sound (clap or not) and the last wake phrase heard
   POST /open {"url": "x-apple.systempreferences:..."}  -> opens that System Settings pane
@@ -79,6 +80,9 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
             elif path == "/settings":
                 if not self.refused():
                     self.reply(200, app.settings())
+            elif path == "/commands":
+                if not self.refused():
+                    self.reply(200, {"features": app.command_list()})
             elif path == "/health":
                 if not self.refused():
                     self.reply(200, {"checks": health.checks(app)})

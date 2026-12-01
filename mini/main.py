@@ -32,7 +32,7 @@ from rapidfuzz import fuzz, process
 from .actions import IS_MAC, Mac
 from .apps import AppIndex
 from .clap import ClapDetector
-from .commands import OPEN_ENDED, Intent, normalize, parse
+from .commands import HELP, OPEN_ENDED, Intent, normalize, parse
 from .reminders import ReminderStore, describe, parse_reminder
 from . import ai, helpers, kokoro, maps, menus, server, settings, weather
 from .exports import ExportWatcher, spoken_name
@@ -208,6 +208,7 @@ class Assistant:
                         **{p: {k: a.get(p, {}).get(k) for k in settings.EDITABLE["ai"][p]} for p in settings.PROVIDERS}}
         return {
             "values": values,
+            "labels": {f: [label, switch] for f, (label, switch, _, _) in HELP.items()},
             "commands": {n: {"say": m.get("say", ""), "open": m.get("open", []), "phrases": m.get("phrases", []),
                              "shortcuts": m.get("shortcuts", []), "screens": m.get("screens", {}),
                              "run": bool(m.get("run"))} for n, m in self.commands.items()},
@@ -440,6 +441,8 @@ class Assistant:
                 self.say(self.cfg["assistant"]["not_understood"] if intent.target else "What's your question?")
             else:
                 self.ask_ai(intent.target)
+        elif intent.action == "help":
+            self.say(self.summary())
         elif intent.action == "hello":
             self.say("At your service.")
         elif intent.action == "cancel":
@@ -447,6 +450,27 @@ class Assistant:
         else:
             self.say(self.cfg["assistant"]["not_understood"])
         return intent
+
+    # ── "what can you do?" ──
+    def summary(self) -> str:
+        """Short enough to listen to: the six most useful things that are on, then your modes."""
+        top = ("apps", "reminders", "spotify", "weather", "menus", "ai", "maps", "volume", "time")
+        can = [HELP[f][2] for f in top if self.on(f)][:6]
+        if not can:
+            return "Not much right now: my features are off in Settings."
+        modes = f" Your modes: {', '.join(self.commands)}." if self.commands else ""
+        return f"I can {', '.join(can[:-1])} and {can[-1]}, and more.{modes} The full list is in the panel, under Commands."
+
+    def command_list(self) -> list[dict]:
+        """For the panel's Commands page: everything you can say, per feature."""
+        out = [{"feature": f, "label": label, "on": self.on(f), "examples": examples}
+               for f, (label, _, _, examples) in HELP.items()]
+        if self.commands:
+            out.insert(0, {"feature": "", "label": "Your modes", "on": True,
+                           "examples": [f"{n} mode" for n in self.commands]})
+        out.append({"feature": "", "label": "Mini itself", "on": True,
+                    "examples": ["what can you do", "never mind", "yes (to confirm)"]})
+        return out
 
     # ── control inside apps ──
     def find_shortcut(self, name: str) -> str | None:

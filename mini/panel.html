@@ -155,7 +155,8 @@
   .cards { display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); gap: 8px; }
   .cards > * { min-width: 0; }
   .board [data-show].away { display: none; }
-  .board[data-view="activity"] [data-show~="activity"], .board[data-view="settings"] #settingsForm { grid-column: 1 / -1; }
+  .board[data-view="activity"] [data-show~="activity"], .board[data-view="settings"] #settingsForm,
+  .board[data-view="commands"] [data-show~="commands"] { grid-column: 1 / -1; }
   .board[data-view="modes"] .tile.extra { display: none; }
   .board[data-view="modes"] .tile[aria-current] { box-shadow: inset 0 0 0 1.5px var(--ink); }
   /* The animation: leaving cards fade out, staying cards glide to their new place (View Transitions). */
@@ -313,7 +314,7 @@
   <header class="top">
     <a class="logo" href="#dashboard" aria-label="Mini"><svg><use href="#i-logo"/></svg></a>
     <nav aria-label="Sections">
-      <a href="#dashboard">Dashboard</a><a href="#modes">Modes</a><a href="#reminders">Reminders</a><a href="#activity">Activity</a><a href="#settings">Settings</a>
+      <a href="#dashboard">Dashboard</a><a href="#modes">Modes</a><a href="#reminders">Reminders</a><a href="#activity">Activity</a><a href="#commands">Commands</a><a href="#settings">Settings</a>
     </nav>
     <div class="me">
       <button class="round" id="micTop" aria-label="Pause microphone"><svg><use href="#i-mic"/></svg></button>
@@ -410,6 +411,9 @@
         </div>
         <div class="buttons"><button class="cta">Add reminder</button><span class="msg" id="rMsg" role="status"></span></div>
       </form>
+      <section class="card" data-show="commands" style="view-transition-name:card-commands" aria-label="Everything you can say">
+        <div id="cmdList" class="checks"><div class="msg">Loading…</div></div>
+      </section>
       <form id="settingsForm" autocomplete="off" data-show="settings" style="view-transition-name:card-settings">
       <div class="settings">
         <section class="card wide" aria-labelledby="healthTitle">
@@ -693,11 +697,12 @@
   $("bars").addEventListener("mouseleave", () => { tipSlot = null; renderChart(state?.activity || Array(96).fill(0)); });
 
   // ── tabs: filter the cards on one board ──
-  const VIEWS = ["dashboard", "modes", "reminders", "activity", "settings"];
+  const VIEWS = ["dashboard", "modes", "reminders", "activity", "commands", "settings"];
   const HEADS = {
     modes: ["Say “work mode”, or tap one to change it. Each opens your apps and says a line.", "Modes"],
     reminders: ["They ring with a sound, a notification and a spoken line, and survive a restart.", "Reminders"],
     activity: ["What Mini heard and did lately.", "Activity"],
+    commands: ["Say “hey mini”, then any of these. Or ask “what can you do?”", "Commands"],
     settings: ["Saved on this Mac. Mini restarts for a moment to use them.", "Settings"],
   };
   let view = "dashboard";
@@ -714,6 +719,7 @@
         a.getAttribute("href") === `#${next}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
       if (next === "modes") openMode(arg ? decodeURIComponent(arg) : null);
       if (next === "settings") { fillSettings(); loadHealth(); }
+      if (next === "commands") loadCommands();
       if (state) render(state); else heading(null);
     };
     const animate = view !== next && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -879,17 +885,11 @@
   };
 
   // ── settings ──
-  const FEATURE_LABELS = {
-    apps: ["Apps", "Open and close apps by name"], volume: ["Volume", "Up, down, mute"], time: ["Time", "“What time is it”"],
-    screen: ["Screen", "Sleep and lock"], reminders: ["Reminders", "Reminders and timers"], goodnight: ["Goodnight", "Closes apps, mutes, screen off"],
-    welcome: ["Welcome", "Greeting when you come back"], wake: ["Wake word", "Listen for the wake phrase"], spotify: ["Spotify", "Next song, pause, what's playing"],
-    disk: ["Disk space", "Warns when the disk gets full"], schedule: ["Schedules", "Repeating announcements"],
-    exports: ["Exports", "“Your export is done”"], projects: ["Projects", "“New project …” folders"],
-    maps: ["Traffic & places", "Apple Maps: travel times, nearest shops"],
-    weather: ["Weather", "Open-Meteo, for your home (online, no key)"],
-    shortcuts: ["Shortcuts", "Run your Apple Shortcuts by name"],
-    menus: ["App menus", "“Save”, “export media”: menus of the app in front"],
+  const FEATURE_LABELS = {      // switches without commands; the rest come from Mini (/settings "labels")
+    welcome: ["Welcome", "Greeting when you come back"], wake: ["Wake word", "Listen for the wake phrase"],
+    schedule: ["Schedules", "Repeating announcements"], exports: ["Exports", "“Your export is done”"],
   };
+
   const PROVIDER_NAMES = { ollama: ["Ollama", "On this Mac, free"], claude: ["Claude", "Anthropic"], openai: ["ChatGPT", "OpenAI"], deepseek: ["DeepSeek", "DeepSeek"] };
   let order = [], enabled = new Set(), tts = "auto";
   const options = (sel, items, current) => {
@@ -917,7 +917,8 @@
     const clapChoices = [["wake", "Wake the Mac"], ["listen", "Listen for a command"], ["goodnight", "Goodnight"], ...modes, ["", "Nothing"]];
     options($("sDouble"), clapChoices, v.clap.double ?? "wake");
     options($("sTriple"), clapChoices, v.clap.triple ?? "");
-    $("sFeatures").innerHTML = '<div class="switches">' + Object.entries(FEATURE_LABELS).map(([k, [t, d]]) =>
+    const labels = { ...conf.labels, ...FEATURE_LABELS };
+    $("sFeatures").innerHTML = '<div class="switches">' + Object.entries(labels).filter(([k]) => k !== "ai").map(([k, [t, d]]) =>
       `<label class="switch"><span><b>${t}</b><small>${d}</small></span><input type="checkbox" data-f="${k}" ${v.features[k] ? "checked" : ""}></label>`).join("") + "</div>";
     $("sAi").checked = v.features.ai;
     $("sAiMode").value = v.ai.mode || "fallback";
@@ -1072,6 +1073,14 @@
     return out;
   }
   let saved = null;
+
+  // ── commands page ──
+  async function loadCommands() {
+    let list;
+    try { list = (await (await fetch("/commands", { headers })).json()).features; } catch { return; }
+    $("cmdList").innerHTML = list.map(f => `<div class="check"><span class="dot ${f.on ? "ok" : ""}"></span>
+      <div><b>${esc(f.label)}${f.on ? "" : " (off)"}</b><small>${f.examples.map(e => `“${esc(e)}”`).join(" · ")}</small></div></div>`).join("");
+  }
 
   // ── usage ──
   const k = n => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);

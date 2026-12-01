@@ -20,6 +20,7 @@ volume up|volume down|turn it up|turn it down|louder|quieter|mute|unmute|un mute
 go to sleep|screen off|lock|lock the screen|lock screen
 goodnight|good night|night mode|close everything|shut everything down|shut down|shutdown
 never mind|cancel|nothing|hello|hi|thanks|thank you
+what can you do|what can i say|help|what are your commands
 let's talk|let's chat|talk to me|conversation mode|that's all|that's it|bye|goodbye|stop talking
 yes|yes please|confirm|do it|no|no thanks
 and|then|and then|also
@@ -83,6 +84,34 @@ def snap(heard: str, phrases: list[str], cutoff: float = 75) -> str:
     return best[0] if best else heard
 
 
+# What Mini can do, per [features] switch: (label, its switch in the panel, what it does in a
+# few spoken words, examples you can say). For "what can you do?", the panel's Commands page and
+# its feature switches.
+HELP = {
+    "apps": ("Apps", "Open and close apps by name", "open and close apps",
+             ["open photoshop", "close spotify", "close photoshop and spotify"]),
+    "volume": ("Volume", "Up, down, mute", "change the volume", ["volume up", "turn it down", "mute"]),
+    "time": ("Time", "“What time is it”", "tell the time", ["what time is it"]),
+    "screen": ("Screen", "Sleep and lock", "sleep or lock the screen", ["go to sleep", "lock the screen"]),
+    "reminders": ("Reminders", "Reminders and timers", "set reminders and timers",
+                  ["remind me in ten minutes to check the export", "set a timer for five minutes", "what are my reminders"]),
+    "goodnight": ("Goodnight", "Closes apps, mutes, screen off", "shut everything down for the night", ["goodnight", "shut down"]),
+    "spotify": ("Spotify", "Next song, pause, what's playing", "play and skip music",
+                ["next song", "pause the music", "what's playing"]),
+    "weather": ("Weather", "Open-Meteo, for your home (online, no key)", "give the weather",
+                ["what's the weather", "will it rain tomorrow"]),
+    "maps": ("Traffic & places", "Apple Maps: travel times, nearest shops", "check traffic",
+             ["how long to get home", "where is the nearest supermarket"]),
+    "disk": ("Disk space", "Warns when the disk gets full", "check disk space", ["how much space is left"]),
+    "projects": ("Projects", "“New project …” folders", "make project folders", ["new project retro mac"]),
+    "menus": ("App menus", "“Save”, “export media”: menus of the app in front", "click app menus",
+              ["save", "click export media", "zoom in"]),
+    "shortcuts": ("Shortcuts", "Run your Apple Shortcuts by name", "run your Apple Shortcuts", ["run shortcut add artwork"]),
+    "ai": ("AI", "Questions and conversation", "answer questions and talk",
+           ["ask how many frames is three seconds", "let's talk"]),
+}
+
+
 @dataclass
 class Intent:
     action: str          # open | close | custom | volume | time | sleep | lock | hello | cancel | unknown | ...
@@ -108,7 +137,7 @@ MORE_WORDS = {("music", "pause"): "turn off", ("music", "next"): "play", ("volum
               ("volume", "down"): "turn lower decrease", ("weather", "today"): "outside forecast looking",
               ("weather", "tomorrow"): "forecast going", ("time",): "current clock", ("disk",): "left free"}
 # Never guessed: these act on everything (goodnight) or only make sense said exactly.
-NOT_GUESSED = {"goodnight", "cancel", "yes", "talk", "hello", "menu", "open", "unknown"}
+NOT_GUESSED = {"goodnight", "cancel", "yes", "talk", "hello", "help", "menu", "open", "unknown"}
 
 
 @cache
@@ -177,6 +206,8 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
         return Intent("remind", t)
     if t in {"hello", "hi", "thanks", "thank you"}:
         return Intent("hello", t)
+    if t in {"what can you do", "what can i say", "help", "what are your commands", "what do you do"}:
+        return Intent("help")
 
     # Music (before the close words, so "stop the music" pauses instead of quitting Spotify)
     if re.fullmatch(r"(next|skip)( (the |this )?(song|track))?", t):
