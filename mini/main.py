@@ -114,6 +114,7 @@ class Assistant:
             self.activity_day = date.min
         self.recent.extend(self.state.get("recent", [])[-12:])
         self.mic_name = ""
+        self.mic_alive = time.time()            # last time the mic gave anything but pure zeros (health.py)
         self.q: queue.Queue | None = None
         self.detector: ClapDetector | None = None
         self.muted_by_goodnight = False
@@ -123,6 +124,10 @@ class Assistant:
         self.voice: Voice | None = None
         # Not normalize(): that strips a leading "hey", which is part of the wake phrase.
         self.wake_phrase = " ".join(cfg.get("wake", {}).get("phrase", "hey mini").lower().split())
+        # For the panel's setup: mic level now, the last loud sound and the last wake phrase heard.
+        self.live = {"level": 0.0, "sound": None, "wake": None, "listening": False, "mic": "",
+                     "threshold": cfg["clap"]["threshold"], "wake_phrase": self.wake_phrase,
+                     "min_conf": cfg.get("wake", {}).get("min_confidence", 0.9)}
 
     def piper_model(self) -> Path | None:
         """tts = "piper" or "auto" (Piper if it was installed with ./install.sh --piper, else `say`)."""
@@ -959,9 +964,11 @@ class Assistant:
                 continue
             with sd.InputStream(samplerate=RATE, blocksize=BLOCK, channels=1, dtype="int16",
                                 callback=callback, device=self.mic()):
+                self.live.update(listening=True, mic=self.mic_name)
                 while not self.paused:
                     block = q.get()
                     event = det.feed(block[:, 0])
+                    self.watch(block, det)
                     action = actions.get(event)
                     if wake_rec and not action:
                         # Stage 1: a tiny recognizer that only knows the wake phrase (cheap to run all day).
@@ -972,6 +979,7 @@ class Assistant:
                             continue
                         result = json.loads(wake_rec.Result())
                         audio, utterance = utterance, []
+                        self.watch_wake(result)
                         start = self.voice.wake_start(result)
                         if start is None:
                             continue
@@ -1005,12 +1013,33 @@ class Assistant:
                         utterance, fed = [], 0
                     det.reset()
                     det.quiet_until = det.t + c["cooldown"]  # don't hear our own voice's echo as claps
+            self.live["listening"] = False
             with q.mutex:                      # paused: start fresh when the mic comes back
                 q.queue.clear()
             if wake_rec:
                 wake_rec.Reset()
                 utterance, fed = [], 0
             det.reset()
+
+    def watch(self, block, det: ClapDetector) -> None:
+        """Cheap per-block bookkeeping for health.py and the panel's setup."""
+        peak = int(abs(block).max())
+        if peak:
+            self.mic_alive = time.time()
+        self.live["level"] = peak / 32768
+        if det.last_sound:                       # a loud sound ended: was it a clap? (like --calibrate)
+            loud, ms, sharp, ok = det.last_sound
+            self.live["sound"] = {"loud": float(loud), "ms": int(ms), "sharp": float(sharp), "clap": bool(ok), "t": time.time()}
+            det.last_sound = None
+
+    def watch_wake(self, result: dict) -> None:
+        """The wake phrase and how sure the recognizer was, for the panel's wake word test."""
+        words = result.get("result", [])
+        wake = self.wake_phrase.split()
+        for i in range(len(words) - len(wake) + 1):
+            if [w["word"] for w in words[i:i + len(wake)]] == wake:
+                conf = min(w.get("conf", 1) for w in words[i:i + len(wake)])
+                self.live["wake"] = {"heard": self.wake_phrase, "conf": round(conf, 2), "t": time.time()}
 
     def clap_detector(self) -> ClapDetector:
         c = self.cfg["clap"]

@@ -210,6 +210,23 @@ urllib.request.urlopen(req).read()
 check("http: pause turns the mic off", (a.paused, json.loads(get(port, "/status")[1])["paused"]), (True, True))
 a.set_paused(False)
 check("--do sends to the running Mini", send({"http": {"port": port}}, "chill")["target"], "chill")
+code, body = get(port, "/health")
+names = [c["name"] for c in json.loads(body)["checks"]] if code == 200 else []
+check("http: health lists the checks", ("Microphone" in names, "Accessibility" in names, "Disk" in names), (True, True, True))
+check("http: health never shows a key", any(k in body for k in (b"sk-", b"api_key")), False)
+check("http: setup gives the live mic state", {"level", "sound", "wake"} <= set(json.loads(get(port, "/setup")[1])), True)
+for url, want in [("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone", 200),
+                  ("file:///etc/passwd", 400), ("x-apple.systempreferences:com.apple.preference.security?Privacy_X;rm", 400)]:
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/open", data=json.dumps({"url": url}).encode(), headers=JSON)
+    try:
+        code = urllib.request.urlopen(req).status
+    except urllib.error.HTTPError as e:
+        code = e.code
+    check(f"http: /open only opens System Settings ({url[:30]}…)", code, want)
+a.watch(np.array([[0], [16384]], dtype=np.int16), types.SimpleNamespace(last_sound=(0.6, 20, 0.8, True)))
+check("setup: level and last clap", (a.live["level"], a.live["sound"]["clap"]), (0.5, True))
+a.watch_wake({"result": [{"word": "hey", "conf": 1.0}, {"word": "mini", "conf": 0.83}]})
+check("setup: wake word confidence", a.live["wake"]["conf"], 0.83)
 srv.shutdown()
 
 srv = server.start(a, port=0, token="s3cret")

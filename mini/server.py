@@ -10,6 +10,9 @@
   POST /windows {"apps": ["Spotify"]} -> {"screens": 2, "apps": {"Spotify": 2}}: which display each is on
   POST /preview {"tts": "piper" | "kokoro", "voice": "af_heart"}  -> says a sample line in that voice
   POST /suggest {"q": "damrak 1", "near": "..."}  -> ["Damrak 1, Amsterdam, Netherlands", …] (Apple Maps)
+  GET  /health    [{"name": "Microphone", "ok": true, "detail": "...", "fix": "...", "open": "..."}, ...]
+  GET  /setup     live mic level, the last loud sound (clap or not) and the last wake phrase heard
+  POST /open {"url": "x-apple.systempreferences:..."}  -> opens that System Settings pane
 
 Safety: by default it only listens on this Mac (127.0.0.1). Checking the Host header stops
 websites from reaching it through DNS tricks, and requiring a JSON body for changes stops
@@ -24,7 +27,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import ai
+from . import ai, health
 
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 PANEL = Path(__file__).with_name("panel.html")
@@ -76,11 +79,17 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
             elif path == "/settings":
                 if not self.refused():
                     self.reply(200, app.settings())
+            elif path == "/health":
+                if not self.refused():
+                    self.reply(200, {"checks": health.checks(app)})
+            elif path == "/setup":
+                if not self.refused():
+                    self.reply(200, app.live)
             else:
                 self.reply(404, {"error": "not found"})
 
         def do_POST(self):
-            if self.path not in ("/do", "/pause", "/settings", "/reminders/delete", "/key", "/preview", "/suggest", "/windows"):
+            if self.path not in ("/do", "/pause", "/settings", "/reminders/delete", "/key", "/preview", "/suggest", "/windows", "/open"):
                 return self.reply(404, {"error": "unknown address"})
             # A browser page can't send JSON to another site without a CORS preflight, which we
             # never answer, so a website can't fire commands through your browser.
@@ -113,6 +122,12 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
                     return self.reply(200, {"played": True})
                 if self.path == "/windows":
                     return self.reply(200, app.window_screens(body.get("apps")))
+                if self.path == "/open":         # only System Settings panes: never any URL or file
+                    url = str(body.get("url", ""))
+                    if not url.startswith(health.PRIVACY) or not url[len(health.PRIVACY):].isalpha():
+                        raise ValueError("can only open System Settings")
+                    app.mac.open_path(url)
+                    return self.reply(200, {"opened": True})
                 if self.path == "/key":
                     ai.store_key(str(body.get("provider", "")), str(body.get("key", "")))
                     return self.reply(200, {"saved": True})

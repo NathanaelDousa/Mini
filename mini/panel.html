@@ -130,6 +130,18 @@
   .vol button { width: 40px; height: 40px; border-radius: 50%; background: var(--soft); display: grid; place-items: center; }
   .vol button:hover { background: var(--ink); color: #fff; }
 
+  /* health + setup */
+  .card > .head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 24px; }
+  .check { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--soft); }
+  .check .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+  .check .dot.ok { background: var(--green); } .check .dot.bad { background: var(--amber); }
+  .check small { display: block; color: var(--muted); font-size: 12.5px; }
+  .meter { position: relative; height: 14px; border-radius: 999px; background: var(--soft); overflow: hidden; margin: 6px 0 10px; }
+  .meter i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--green); transition: width .12s; }
+  .meter b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); }
+  #setup .buttons { display: flex; justify-content: space-between; margin-top: 14px; }
+  @media (max-width: 760px) { .checks { grid-template-columns: minmax(0, 1fr); } }
   /* command dialog */
   dialog { border: 0; border-radius: 26px; padding: 26px; width: min(520px, 92vw); color: var(--ink); box-shadow: 0 30px 80px rgba(22,19,15,.3); }
   dialog::backdrop { background: rgba(22,19,15,.35); backdrop-filter: blur(4px); }
@@ -395,6 +407,13 @@
       </form>
       <form id="settingsForm" autocomplete="off" data-show="settings" style="view-transition-name:card-settings">
       <div class="settings">
+        <section class="card wide" aria-labelledby="healthTitle">
+          <div class="head"><h2 id="healthTitle">Health</h2>
+            <div style="display:flex;gap:6px"><button type="button" class="soft" id="setupOpen">Set up and test</button>
+              <button type="button" class="soft" id="healthCheck">Check again</button></div></div>
+          <p class="note">What Mini needs to work fully. Checking may make macOS ask for a permission once.</p>
+          <div id="healthList" class="checks"><div class="msg">Checking…</div></div>
+        </section>
         <section class="card">
           <h2>You</h2><p class="note">For the greeting on the dashboard.</p>
           <label class="field"><span>Your name</span><input id="sOwner" maxlength="40" placeholder="Your first name"></label>
@@ -426,6 +445,9 @@
           <label class="field"><span>After a command, keep listening for another one</span><select id="sMore">
             <option value="0">No, say “hey mini” each time</option><option value="3">3 seconds</option>
             <option value="5">5 seconds</option><option value="8">8 seconds</option></select></label>
+          <label class="field"><span>Questions are read by</span><select id="sFree">
+            <option value="vosk">The small speech model (no setup)</option>
+            <option value="apple">Apple, on this Mac (more accurate; asks for permission once)</option></select></label>
           <label class="field"><span>Microphone</span><select id="sMic"></select></label>
           <label class="field"><span>Double clap</span><select id="sDouble"></select></label>
           <label class="field"><span>Triple clap</span><select id="sTriple"></select></label>
@@ -457,6 +479,19 @@
   </main>
 </div>
 <div class="restarting" id="restarting" hidden role="status">Restarting Mini…</div>
+
+<dialog id="setup" aria-labelledby="setupTitle">
+  <h2 id="setupTitle">Set up Mini</h2>
+  <div class="step" data-step="1"><p>Say something. The bar should move when you talk.</p>
+    <div class="meter"><i id="suLevel"></i></div><p class="msg" id="suMic"></p></div>
+  <div class="step" data-step="2" hidden><p>Clap twice, then talk a bit. Claps should count, talking shouldn't.</p>
+    <div class="meter"><i id="suClap"></i><b id="suThreshold"></b></div><p class="msg" id="suClapNote">No loud sound yet.</p></div>
+  <div class="step" data-step="3" hidden><p>Say “<span id="suWake">hey mini</span>” a few times, as you normally would.</p>
+    <div class="meter"><i id="suConf"></i><b id="suMin"></b></div><p class="msg" id="suWakeNote">Not heard yet.</p></div>
+  <div class="step" data-step="4" hidden><p>What's your name? Mini uses it to greet you.</p>
+    <label class="field"><span>Your name</span><input id="suName" maxlength="40" placeholder="Your first name"></label></div>
+  <div class="buttons"><button type="button" class="ghost" id="suBack">Close</button><button type="button" class="cta" id="suNext">Next</button></div>
+</dialog>
 
 <dialog id="command">
   <h2>Type a command</h2>
@@ -671,7 +706,7 @@
       document.querySelectorAll("nav a").forEach(a =>
         a.getAttribute("href") === `#${next}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
       if (next === "modes") openMode(arg ? decodeURIComponent(arg) : null);
-      if (next === "settings") fillSettings();
+      if (next === "settings") { fillSettings(); loadHealth(); }
       if (state) render(state); else heading(null);
     };
     const animate = view !== next && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -862,6 +897,7 @@
     options($("sRate"), [["0", "Normal"], ["150", "Slower"], ["215", "Faster"]], String(v.assistant.rate || 0));
     $("sWake").value = v.wake.phrase || "";
     $("sMore").value = String(v.listen.more_seconds ?? 5);
+    $("sFree").value = v.listen.free_speech || "vosk";
     $("sReplies").value = (v.assistant.replies || []).join("\n");
     $("sReplies").previousElementSibling.textContent =
       `What ${v.assistant.name} says when you only say the wake phrase (one per line, picked at random; {owner} = your name)`;
@@ -885,6 +921,7 @@
     saved.assistant.kokoro_voice = v.assistant.kokoro_voice || "af_heart";
     saved.listen.device = match;
     saved.listen.more_seconds = v.listen.more_seconds ?? 5;
+    saved.listen.free_speech = v.listen.free_speech || "vosk";
     saved.ai.mode = v.ai.mode || "fallback";
     dirty();
   }
@@ -999,7 +1036,7 @@
                    replies: $("sReplies").value.split("\n").map(l => l.trim()).filter(Boolean) },
       wake: { phrase: $("sWake").value.trim().toLowerCase() },
       places: { home: $("sHome").value.trim(), work: $("sWork").value.trim() },
-      listen: { device: $("sMic").value, more_seconds: +$("sMore").value },
+      listen: { device: $("sMic").value, more_seconds: +$("sMore").value, free_speech: $("sFree").value },
       clap: { double: $("sDouble").value, triple: $("sTriple").value },
       features, ai,
     };
@@ -1026,12 +1063,71 @@
   }
   let saved = null;
 
+  // ── health ──
+  async function loadHealth() {
+    let checks;
+    try { checks = (await (await fetch("/health", { headers })).json()).checks; }
+    catch { $("healthList").innerHTML = '<div class="msg">Mini isn\'t running.</div>'; return; }
+    $("healthList").innerHTML = checks.map((c, i) => `<div class="check"><span class="dot ${c.ok ? "ok" : c.ok === false ? "bad" : ""}"></span>
+      <div><b>${esc(c.name)}</b><small>${esc(c.detail)}${c.fix ? " · " + esc(c.fix) : ""}</small></div>
+      ${c.open ? `<button type="button" class="soft" data-open="${i}">Open settings</button>` : ""}</div>`).join("");
+    $("healthList").onclick = e => {
+      const b = e.target.closest("[data-open]");
+      if (b) fetch("/open", { method: "POST", headers, body: JSON.stringify({ url: checks[b.dataset.open].open }) });
+    };
+  }
+  $("healthCheck").onclick = loadHealth;
+
+  // ── setup: mic level, clap meter, wake word test, your name ──
+  let step = 1, live = null;
+  const pct = x => `${Math.min(100, Math.round(x * 100))}%`;
+  function showStep(n) {
+    step = n;
+    document.querySelectorAll("#setup .step").forEach(el => el.hidden = +el.dataset.step !== n);
+    $("suBack").textContent = n === 1 ? "Close" : "Back";
+    $("suNext").textContent = n === 4 ? "Finish" : "Next";
+    if (n === 4) $("suName").value = state?.owner || "";
+  }
+  async function poll() {
+    if (!$("setup").open) return clearInterval(live);
+    let l;
+    try { l = await (await fetch("/setup", { headers })).json(); } catch { return; }
+    $("suLevel").style.width = pct(l.level * 3);           // speech peaks around 0.1-0.3
+    $("suMic").textContent = l.listening ? `Microphone: ${l.mic}` : "Mini isn't listening (paused or typing mode).";
+    $("suThreshold").style.left = pct(l.threshold);
+    if (l.sound) {
+      $("suClap").style.width = pct(l.sound.loud);
+      $("suClap").style.background = l.sound.clap ? "var(--green)" : "var(--amber)";
+      $("suClapNote").textContent = `${l.sound.clap ? "Clap" : "Not a clap"}: loudness ${l.sound.loud.toFixed(2)}, sharpness ${l.sound.sharp.toFixed(2)}` +
+        (l.sound.clap ? "" : l.sound.loud < l.threshold ? " (too quiet)" : " (too long or too dull: a voice?)");
+    }
+    $("suWake").textContent = l.wake_phrase;
+    $("suMin").style.left = pct(l.min_conf);
+    if (l.wake) {
+      $("suConf").style.width = pct(l.wake.conf);
+      $("suConf").style.background = l.wake.conf >= l.min_conf ? "var(--green)" : "var(--amber)";
+      $("suWakeNote").textContent = `Heard “${l.wake.heard}”, ${Math.round(l.wake.conf * 100)}% sure ` +
+        (l.wake.conf >= l.min_conf ? "(enough: it wakes up)." : `(needs ${Math.round(l.min_conf * 100)}%: say it a bit more clearly).`);
+    }
+  }
+  $("setup").addEventListener("close", () => localStorage.miniSetupDone = "1");   // offered once
+  $("setupOpen").onclick = () => { showStep(1); $("setup").showModal(); live = setInterval(poll, 250); };
+  $("suBack").onclick = () => step === 1 ? $("setup").close() : showStep(step - 1);
+  $("suNext").onclick = async () => {
+    if (step < 4) return showStep(step + 1);
+    $("setup").close();
+    const name = $("suName").value.trim();
+    if (name !== (state?.owner || "")) save({ settings: { assistant: { owner: name } } }, $("sMsg"));
+  };
+
   renderChart(Array(96).fill(0));
   route();
   // Only poll while the tab is visible: an open-but-hidden panel costs nothing.
   setInterval(() => document.visibilityState === "visible" && refresh(), 2000);
   document.addEventListener("visibilitychange", refresh);
-  refresh();
+  refresh().then(() => {                      // first visit: offer the setup once
+    if (state && !state.owner && !localStorage.miniSetupDone) $("setupOpen").click();
+  });
 </script>
 </body>
 </html>
