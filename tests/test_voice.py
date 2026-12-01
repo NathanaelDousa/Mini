@@ -47,7 +47,7 @@ def silence(seconds: float) -> np.ndarray:
     return (np.random.default_rng(0).normal(0, 60, int(16000 * seconds))).astype(np.int16)
 
 
-def run(*parts, ai_on: bool = False, wait: float = 8) -> list[str]:
+def run(*parts, ai_on: bool = False, wait: float = 8, settle: float = 1.5) -> list[str]:
     """Play the parts into HOMEBASE's main loop; return the commands it handled."""
     audio = np.concatenate([silence(0.5), *parts, silence(2.5)])
     handled, done = [], threading.Event()
@@ -80,7 +80,7 @@ def run(*parts, ai_on: bool = False, wait: float = 8) -> list[str]:
     t = threading.Thread(target=a.run, daemon=True)
     t.start()
     done.wait(60)
-    time.sleep(1.5)                     # let the last sentence finish
+    time.sleep(settle)                  # let the last sentence finish
     return handled
 
 
@@ -104,11 +104,11 @@ heard = run(speech(f"{WAKE}, remind me in ten minutes to check the export"))
 r = parse_reminder(heard[0]) if heard else None
 check("wake + reminder keeps the free words", r and (round((r.due - time.time()) / 60), r.message),
       (10, "check the export"))
-heard = run(speech(f"{WAKE}, how tall is the eiffel tower"), ai_on=True)
-check("unknown question goes on as free text (for the AI)",
+heard = run(speech(f"{WAKE}, ask how tall is the eiffel tower"), ai_on=True)
+check("'hey mini, ask …' in one go goes on as free text (for the AI)",
       bool(heard) and "eiffel" in heard[0] and not heard[0].startswith("hey"), True)
 heard = run(speech("I really think the weather is nice today"), silence(0.15),
-            speech(f"{WAKE}, how tall is the eiffel tower"), ai_on=True)
+            speech(f"{WAKE}, ask how tall is the eiffel tower"), ai_on=True)
 check("talk right before the wake word is cut off (never sent to the AI)",
       bool(heard) and "eiffel" in heard[0] and "weather" not in heard[0], True)
 check("long pause after the wake word: asks again, then hears you",
@@ -131,6 +131,14 @@ check("keeps listening after a command (no wake word)",
 check("traffic question", run(speech(f"{WAKE}, how long to get home")), ["how long to get home"])
 heard = run(speech(f"{WAKE}, where is the nearest supermarket"))
 check("nearest place keeps the free word", bool(heard) and heard[0].endswith("supermarket"), True)
+heard = run(speech(WAKE), silence(1.0), speech("how tall is the eiffel tower"), ai_on=True, settle=5)
+check("a question after the answer ('Yes?') goes to the AI", bool(heard) and "eiffel" in heard[0], True)
+check("call talk: 'hey, many people came to the party' does nothing",
+      run(speech("hey, many people came to the party"), ai_on=True), [])
+check("call talk: 'hey Minnie, how are you doing' does nothing",
+      run(speech("hey Minnie, how are you doing"), ai_on=True), [])
+check("call talk: 'hey, me neither, I didn't see it' does nothing",
+      run(speech("hey, me neither, I didn't see it", "Fred"), ai_on=True), [])
 check("normal talk does nothing",
       run(speech("hey, how are you doing today? I think the computer is slow again."),
           silence(0.8), speech("Let's open the window, it's warm in here.")), [])

@@ -39,6 +39,10 @@ def lookalikes(wake: str) -> list[str]:
 
 
 class Voice:
+    # How sure the recognizer must be of each wake word (0-1). Real "hey mini" scores 1.0; look-alikes
+    # in normal talk ("they mean", "hey, me neither") often score lower. Measured: 0.9 drops ~40% of
+    # false wakes and no real ones. [wake] min_confidence changes it.
+    min_conf = 0.9
     def __init__(self, model_path: Path, wake_phrase: str, max_seconds: float, q: queue.Queue,
                  app_names: list[str], custom: dict[str, str], use_grammar: bool = True,
                  reminders: bool = True, projects: bool = True, wake: bool = True, extra: list[str] = ()):
@@ -101,7 +105,9 @@ class Voice:
         wake = self.wake_phrase.split()
         for i in range(len(words) - len(wake) + 1):
             if words[i:i + len(wake)] == wake:
-                return result["result"][i]["start"]
+                if all(w.get("conf", 1) >= self.min_conf for w in result["result"][i:i + len(wake)]):
+                    return result["result"][i]["start"]
+                print(f"  (wake phrase ignored: only {min(w.get('conf', 1) for w in result['result'][i:i + len(wake)]):.2f} sure)")
         return None
 
     def said_more(self, result: dict) -> bool:

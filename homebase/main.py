@@ -80,7 +80,8 @@ class Assistant:
     def __init__(self, cfg: dict, dry_run: bool = False):
         self.cfg = cfg
         a = cfg["assistant"]
-        self.mac = Mac(a["voice"], dry_run or not IS_MAC, a.get("rate", 0), self.piper_model(), self.kokoro_voice())
+        dry = dry_run or not IS_MAC
+        self.mac = Mac(a["voice"], dry, a.get("rate", 0), self.piper_model(), None if dry else self.kokoro_voice())
         self.apps = AppIndex.from_system(cfg.get("aliases", {}))
         self.commands = cfg.get("commands", {})
         # "work", "work mode" and any extra phrases all trigger [commands.work]
@@ -595,8 +596,10 @@ class Assistant:
                 self.ai_question = (text, reply["answer"], time.time())
         elif offline_ok:
             return False
-        else:
+        elif reply["command"]:       # a command it may not run (goodnight) or that doesn't exist
             self.say(self.cfg["assistant"]["not_understood"])
+        else:                        # the AI thinks it wasn't meant for us (talk in the room, a call): stay quiet
+            print("  (AI: not meant for me, staying quiet)")
         return True
 
     # ── conversation ("let's talk") ──
@@ -916,6 +919,8 @@ class Assistant:
                                self.apps.spoken_names(), self.phrases, listen.get("use_grammar", True),
                                self.on("reminders"), self.on("projects"), use_wake,
                                [f"{s} {normalize(n)}" for n in self.shortcuts for s in ("run", "shortcut", "run shortcut")])
+        if self.voice:
+            self.voice.min_conf = self.cfg.get("wake", {}).get("min_confidence", 0.9)
         wake_rec = self.voice.new_wake() if use_wake else None
         utterance: list[bytes] = []                   # audio since the wake recognizer's last result
         fed = 0                                       # blocks given to wake_rec since its last Reset()
@@ -958,8 +963,6 @@ class Assistant:
                         first = fed - len(audio)                  # block number of audio[0]
                         audio = audio[max(0, int(start * RATE / BLOCK) - first - 3):]
                         print(f"🗣  {self.wake_phrase}!")
-                        if self.mac.kokoro:               # load the voice while you say the command
-                            self.mac.kokoro.warm()
                         self.mac.wake_display()
                         self.unmute_after_goodnight()
                         self.safely(self.voice_command, audio, self.voice.said_more(result))
@@ -1013,9 +1016,18 @@ class Assistant:
     def voice_command(self, audio: list[bytes], said_more: bool = False) -> None:
         """Stage 2. `audio` is what the wake recognizer heard so far (empty after a clap).
         "hey mini, what time is it" in one go (`said_more`): the command is in it, so just read on.
+        It must be a command we know: "hey, many people came…" in normal talk is ignored, quietly.
+        (A question for the AI in one go: "hey mini, ask …"; or pause for "Yes?".)
         Only "hey mini": answer ("Yes, sir?"), then listen for the command.
         If nothing usable comes, ask once to say it again and listen once more."""
         self.voice.set_of_the_moment(self.menu_sentences())
+        if said_more:
+            if text := self.hear(audio, commands_only=True):
+                return self.handle_and_follow_up(text)
+            print("  (not a command after the wake phrase: probably just talk, ignored)")
+            return
+        if self.mac.kokoro:          # load the voice while you say the command
+            self.mac.kokoro.warm()
         if not said_more:
             with self.speak_lock:
                 self.mac.say_quick(random.choice(self.replies()))

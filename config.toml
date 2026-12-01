@@ -93,6 +93,9 @@ folders = ["footage", "audio", "graphics", "music", "exports"]
 template = ""           # e.g. "~/Movies/Templates/Short.prproj": copied and opened for new projects
 
 [wake]
+# How sure the speech model must be that it heard the wake phrase (0-1). Higher = fewer false wakes
+# (e.g. during calls), but you may need to say it more clearly. Real "hey mini" scores 1.0.
+min_confidence = 0.9
 # Say this before a command: "hey mini, open photoshop". Or say it alone, wait for its answer ("Yes?"),
 # then the command. Two or three syllables that don't come up in normal talk work best.
 phrase = "hey mini"
