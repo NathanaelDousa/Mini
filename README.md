@@ -4,7 +4,7 @@
 
 **An offline-first voice and clap assistant for macOS.** Say “Hey Mini, edit mode” to open your editing apps, ask for a reminder while you work, or clap twice to wake your display. Mini recognizes speech on your Mac and runs everyday commands without an account or a cloud AI service.
 
-[Quickstart](#quickstart) · [Voice commands](#voice-commands) · [Configuration](#configuration) · [Automation](#automation) · [Contributing](#contributing)
+[Quickstart](#quickstart) · [Demo](#demo) · [Voice commands](#voice-commands) · [Configuration](#configuration) · [Automation](#automation) · [Contributing](#contributing)
 
 ## Quickstart
 
@@ -56,6 +56,12 @@ To try a command from the terminal with macOS actions simulated:
 If you installed the menu bar app, launch it with `open Mini.app` while Mini is running. The app shows listening status and gives you quick access to microphone pause, modes, reminders, and typed commands.
 
 Open the [local web panel](http://127.0.0.1:8765) while Mini is running. The panel works with either installation option. Use it to run commands, manage modes and reminders, see recent activity, and change settings. To rebuild the menu bar app, run `./ui/build.sh`.
+
+## Demo
+
+![Mini listens for “Hey Mini, edit mode”, replies “Editing suite online”, and shows the mode’s two configured apps, Premiere Pro and Photoshop.](assets/mini-edit-mode-demo.gif)
+
+The demo uses synthesized speech and simulates app launches.
 
 ## Voice commands
 
