@@ -133,7 +133,9 @@ Your commands win over built-in ones with the same phrase.
 More settings:
 
 - `voice` / `rate`: the macOS voice and its speed. Try `say -v '?'` in Terminal for the list (Daniel, Fred, Ralph, Zarvox...)
-- `tts`: the installer sets up **Piper**, a natural-sounding offline voice (~100 MB in `models/`, nothing goes in the repo), and `tts = "auto"` uses it. It loads per sentence, so it holds no RAM in between. Want the lightest setup? `./install.sh --no-piper` and the built-in macOS voices are used.
+- `tts`: two offline voices, picked in the panel (Settings → Voice):
+  - **Piper** (light, the default, ~100 MB in `models/`): loads per sentence, so it holds no RAM in between.
+  - **Kokoro** (realistic, `./install.sh --kokoro`, ~120 MB): sounds the most human, but uses ~300 MB of RAM while talking (freed 2 minutes later) and takes about a second before it starts on an M1. It plays each sentence while making the next.
 - `greeting`: what it says when you come home
 - `[aliases]`: your own names for apps ("editor" → VS Code)
 - `[goodnight]`: countdown length, which apps stay open, mute and screen off

@@ -24,10 +24,11 @@ QUIT_APPS_JS = (f'function run(argv) {{ const want = new Set(argv.map(n => n.toL
 
 class Mac:
     def __init__(self, voice: str = "Daniel", dry_run: bool = not IS_MAC, rate: int = 0,
-                 piper_model: str | Path | None = None):
-        self.voice = voice
+                 piper_model: str | Path | None = None, kokoro=None):
+        self.voice = voice           # the macOS voice: only a backup if Piper/Kokoro fail
         self.rate = rate             # words per minute, 0 = the voice's normal speed
-        self.piper_model = piper_model   # a Piper .onnx voice: natural speech instead of `say`
+        self.piper_model = piper_model   # a Piper .onnx voice: light and natural
+        self.kokoro = kokoro         # a kokoro.KokoroVoice: the realistic (heavier) voice
         self.dry_run = dry_run
 
     def _run(self, *cmd: str, wait: bool = True) -> None:
@@ -46,10 +47,15 @@ class Mac:
     # ── speech & sound ──
     def say(self, text: str) -> None:
         print(f"  🗣  {text}")
+        if self.kokoro and not self.dry_run:
+            try:
+                return self.kokoro.speak(text)
+            except Exception as e:           # missing package, broken model...: still speak
+                print(f"  (Kokoro failed: {e}; using Piper)")
         if self.piper_model and not self.dry_run:
             try:
                 return self._piper_say(text)
-            except Exception as e:           # missing package, broken model...: still speak
+            except Exception as e:
                 print(f"  (Piper failed: {e}; using the macOS voice)")
         self._run("say", "-v", self.voice, *(["-r", str(self.rate)] if self.rate else []), text)
 
@@ -72,12 +78,15 @@ class Mac:
         if self.dry_run:
             return None
         # Named after what it says and how, so a restart reuses it.
-        name = hashlib.sha1(repr((text, self.voice, self.rate, str(self.piper_model))).encode()).hexdigest()[:16]
-        path = Path(tempfile.gettempdir()) / f"homebase-{name}.{'wav' if self.piper_model else 'aiff'}"
+        how = (text, self.voice, self.rate, str(self.piper_model), self.kokoro and (self.kokoro.voice, self.kokoro.speed))
+        name = hashlib.sha1(repr(how).encode()).hexdigest()[:16]
+        path = Path(tempfile.gettempdir()) / f"homebase-{name}.{'wav' if self.piper_model or self.kokoro else 'aiff'}"
         if path.exists():
             return path
         try:
-            if self.piper_model:
+            if self.kokoro:
+                self.kokoro.wav(text, path)
+            elif self.piper_model:
                 self._piper_wav(text, str(path))
             else:
                 self._run("say", "-v", self.voice, *(["-r", str(self.rate)] if self.rate else []), "-o", str(path), text)

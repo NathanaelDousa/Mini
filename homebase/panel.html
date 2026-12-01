@@ -170,6 +170,9 @@
   .card > p.note { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
   .field { display: grid; gap: 6px; margin-bottom: 14px; }
   .field > span { font-size: 13px; color: var(--muted); }
+  .field textarea { font: inherit; color: var(--ink); background: var(--page); border: 0; border-radius: 14px;
+      padding: 11px 14px; width: 100%; min-width: 0; resize: vertical; line-height: 1.5; }
+  .field textarea:focus { outline: 2px solid var(--ink); }
   .field input, .field select, .inline input, .inline select { font: inherit; color: var(--ink); background: var(--page); border: 0;
       border-radius: 14px; padding: 11px 14px; width: 100%; min-width: 0; }
   .field input:focus, .field select:focus, .inline input:focus, .inline select:focus { outline: 2px solid var(--ink); }
@@ -397,15 +400,16 @@
           <h2>Voice</h2><p class="note">How HOMEBASE sounds.</p>
           <div class="voices" id="sVoices">
             <div class="vrow" data-tts="piper">
-              <div class="who"><b>Natural voice</b><small id="vPiperNote">Piper · sounds human, works offline</small></div>
+              <div class="who"><b>Light voice</b><small id="vPiperNote">Piper · quick and light: uses no memory between sentences</small></div>
               <div class="vact"><button type="button" class="soft" data-listen>Listen</button>
                 <span class="state">In use</span><button type="button" class="cta" data-switch>Switch to this</button></div>
             </div>
-            <div class="vrow" data-tts="say">
-              <div class="who"><b>Mac voice</b><small>Built into macOS · lightest, more robotic</small></div>
+            <div class="vrow" data-tts="kokoro">
+              <div class="who"><b>Realistic voice</b><small id="vKokoroNote">Kokoro · sounds most human.
+                Heavier: ~300 MB of memory while talking (freed 2 minutes later) and about a second before it starts.</small></div>
               <div class="vact"><button type="button" class="soft" data-listen>Listen</button>
                 <span class="state">In use</span><button type="button" class="cta" data-switch>Switch to this</button></div>
-              <label class="field"><span>Which Mac voice</span><select id="sVoice"></select></label>
+              <label class="field"><span>Which voice</span><select id="sKokoroVoice"></select></label>
             </div>
           </div>
           <label class="field"><span>Speed</span><select id="sRate"><option value="0">Normal</option><option value="150">Slower</option><option value="215">Faster</option></select></label>
@@ -413,6 +417,8 @@
         <section class="card">
           <h2>Listening</h2><p class="note">Two or three syllables that don't come up in normal talk work best.</p>
           <label class="field"><span>Wake phrase</span><input id="sWake" maxlength="30" required placeholder="hey mini"></label>
+          <label class="field"><span>What {name} says when you only say the wake phrase (one per line, picked at random; {owner} = your name)</span>
+            <textarea id="sReplies" rows="5"></textarea></label>
           <label class="field"><span>Microphone</span><select id="sMic"></select></label>
           <label class="field"><span>Double clap</span><select id="sDouble"></select></label>
           <label class="field"><span>Triple clap</span><select id="sTriple"></select></label>
@@ -822,10 +828,12 @@
     const v = conf.values, o = conf.options;
     $("sOwner").value = v.assistant.owner || ""; $("sName").value = v.assistant.name || "";
     tts = v.assistant.tts || "auto";
-    const voices = o.voices.includes(v.assistant.voice) || !v.assistant.voice ? o.voices : [v.assistant.voice, ...o.voices];
-    options($("sVoice"), voices.map(x => [x, x]), v.assistant.voice);
+    options($("sKokoroVoice"), Object.entries(o.kokoro_voices), v.assistant.kokoro_voice || "af_heart");
     options($("sRate"), [["0", "Normal"], ["150", "Slower"], ["215", "Faster"]], String(v.assistant.rate || 0));
     $("sWake").value = v.wake.phrase || "";
+    $("sReplies").value = (v.assistant.replies || []).join("\n");
+    $("sReplies").previousElementSibling.textContent =
+      `What ${v.assistant.name} says when you only say the wake phrase (one per line, picked at random; {owner} = your name)`;
     $("sHome").value = v.places.home || ""; $("sWork").value = v.places.work || "";
     const dev = v.listen.device || "", match = o.mics.find(m => dev && m.toLowerCase().includes(dev.toLowerCase())) || dev;
     options($("sMic"), [["", "The Mac's default input"], ...o.mics.map(m => [m, m]), ...(match && !o.mics.includes(match) ? [[match, match]] : [])], match);
@@ -843,6 +851,7 @@
     saved = JSON.parse(JSON.stringify(v));             // what the form started with, to save only changes
     saved.clap = { double: v.clap.double ?? "wake", triple: v.clap.triple ?? "" };
     saved.assistant.tts = v.assistant.tts || "auto";
+    saved.assistant.kokoro_voice = v.assistant.kokoro_voice || "af_heart";
     saved.listen.device = match;
     saved.ai.mode = v.ai.mode || "fallback";
     dirty();
@@ -859,19 +868,20 @@
   $("settingsForm").addEventListener("change", () => saved && dirty());
   // Voice: the one in use on top ("In use"), the other with "Switch to this" (saves right away).
   // "auto" (the default) means Piper when it's installed.
-  const activeVoice = () => tts === "say" || !conf.options.piper ? "say" : "piper";
+  const activeVoice = () => tts === "kokoro" && conf.options.kokoro ? "kokoro" : "piper";
   function voiceRows() {
     const active = activeVoice();
     document.querySelectorAll("#sVoices .vrow").forEach(row => {
-      const on = row.dataset.tts === active, missing = row.dataset.tts === "piper" && !conf.options.piper;
+      const on = row.dataset.tts === active, missing = !conf.options[row.dataset.tts];
       row.classList.toggle("active", on);
       row.style.order = on ? 0 : 1;
       row.querySelector(".state").hidden = !on;
       row.querySelector("[data-switch]").hidden = on || missing;
       row.querySelector("[data-listen]").hidden = missing;
+      row.querySelector(".field") && (row.querySelector(".field").hidden = missing);
     });
-    $("vPiperNote").textContent = conf.options.piper ? "Piper · sounds human, works offline"
-      : "Not installed. Run ./install.sh to add it (~100 MB).";
+    if (!conf.options.kokoro) $("vKokoroNote").textContent = "Kokoro · sounds most human. Not installed: run ./install.sh --kokoro (~120 MB).";
+    if (!conf.options.piper) $("vPiperNote").textContent = "Piper · not installed: run ./install.sh (~100 MB).";
   }
   $("sVoices").addEventListener("click", async e => {
     const row = e.target.closest(".vrow"); if (!row) return;
@@ -880,7 +890,7 @@
       $("settingsForm").requestSubmit();               // switching should just happen
     } else if (e.target.closest("[data-listen]")) {
       const b = e.target.closest("[data-listen]"); b.disabled = true; b.textContent = "Playing…";
-      await fetch("/preview", { method: "POST", headers, body: JSON.stringify({ tts: row.dataset.tts, voice: $("sVoice").value }) }).catch(() => {});
+      await fetch("/preview", { method: "POST", headers, body: JSON.stringify({ tts: row.dataset.tts, voice: $("sKokoroVoice").value }) }).catch(() => {});
       b.disabled = false; b.textContent = "Listen";
     }
   });
@@ -938,7 +948,8 @@
     const features = { ai: $("sAi").checked };
     document.querySelectorAll("[data-f]").forEach(x => features[x.dataset.f] = x.checked);
     const form = {
-      assistant: { owner: $("sOwner").value.trim(), name: $("sName").value.trim(), voice: $("sVoice").value, rate: +$("sRate").value, tts },
+      assistant: { owner: $("sOwner").value.trim(), name: $("sName").value.trim(), kokoro_voice: $("sKokoroVoice").value, rate: +$("sRate").value, tts,
+                   replies: $("sReplies").value.split("\n").map(l => l.trim()).filter(Boolean) },
       wake: { phrase: $("sWake").value.trim().toLowerCase() },
       places: { home: $("sHome").value.trim(), work: $("sWork").value.trim() },
       listen: { device: $("sMic").value },

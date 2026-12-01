@@ -1,7 +1,8 @@
 // Apple Maps for HOMEBASE: travel time with live traffic, and places nearby. Free, no API key.
 // Built automatically by homebase/maps.py the first time it's needed. Prints one line of JSON.
 //
-//   homebase-maps eta  "<from>" "<to>"        -> {"minutes": 22, "km": 19.4}
+//   homebase-maps eta  "<from>" "<to>"        -> {"minutes": 22, "usual": 17, "km": 19.4, "via": "A10"}
+//     usual = the same trip at 3 AM (empty roads), so minutes - usual = the delay from traffic
 //   homebase-maps near "<what>" "<around>"    -> [{"name": "Albert Heijn", "km": 0.4, "address": "…"}, …]
 
 import MapKit
@@ -27,13 +28,24 @@ struct Failure: Error { let text: String; init(_ text: String) { self.text = tex
 func run(_ args: [String]) async throws -> Any {
     guard args.count == 3 else { throw Failure("usage: eta <from> <to> | near <what> <around>") }
     if args[0] == "eta" {
-        let request = MKDirections.Request()
-        request.source = try await place(args[1])
-        request.destination = try await place(args[2])
-        request.transportType = .automobile
-        request.departureDate = Date()                 // "now": Apple includes current traffic
-        let eta = try await MKDirections(request: request).calculateETA()
-        return ["minutes": Int((eta.expectedTravelTime / 60).rounded()), "km": (eta.distance / 100).rounded() / 10]
+        let from = try await place(args[1]), to = try await place(args[2])
+        func request(leaving: Date) -> MKDirections.Request {
+            let r = MKDirections.Request()
+            r.source = from; r.destination = to; r.transportType = .automobile
+            r.departureDate = leaving                  // Apple includes the traffic expected then
+            return r
+        }
+        var night = Calendar.current.nextDate(after: Date(), matching: DateComponents(hour: 3), matchingPolicy: .nextTime)!
+        if Calendar.current.isDateInWeekend(night) {   // a weekday night, like a normal commute
+            night = Calendar.current.nextWeekend(startingAfter: night)!.end.addingTimeInterval(3 * 3600)
+        }
+        async let now = MKDirections(request: request(leaving: Date())).calculateETA()
+        async let usual = MKDirections(request: request(leaving: night)).calculateETA()
+        async let route = MKDirections(request: request(leaving: Date())).calculate()
+        let (n, u) = try await (now, usual)
+        let via = (try? await route)?.routes.first?.name ?? ""
+        return ["minutes": Int((n.expectedTravelTime / 60).rounded()), "usual": Int((u.expectedTravelTime / 60).rounded()),
+                "km": (n.distance / 100).rounded() / 10, "via": via]
     }
     if args[0] == "near" {
         let center = try await place(args[2]).placemark.coordinate

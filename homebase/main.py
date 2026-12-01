@@ -32,7 +32,7 @@ from .apps import AppIndex
 from .clap import ClapDetector
 from .commands import Intent, normalize, parse
 from .reminders import ReminderStore, describe, parse_reminder
-from . import ai, maps, menus, server, settings
+from . import ai, kokoro, maps, menus, server, settings
 from .commands import FIXED_PHRASES
 from .exports import ExportWatcher, spoken_name
 from .projects import create_project
@@ -66,7 +66,7 @@ class Assistant:
     def __init__(self, cfg: dict, dry_run: bool = False):
         self.cfg = cfg
         a = cfg["assistant"]
-        self.mac = Mac(a["voice"], dry_run or not IS_MAC, a.get("rate", 0), self.piper_model())
+        self.mac = Mac(a["voice"], dry_run or not IS_MAC, a.get("rate", 0), self.piper_model(), self.kokoro_voice())
         self.apps = AppIndex.from_system(cfg.get("aliases", {}))
         self.commands = cfg.get("commands", {})
         # "work", "work mode" and any extra phrases all trigger [commands.work]
@@ -116,7 +116,24 @@ class Assistant:
         ok = model.exists() and importlib.util.find_spec("piper") is not None
         if tts == "piper" and not ok:
             print("Piper isn't installed. Run ./install.sh to add it. Using the macOS voice.")
-        return model if tts in ("piper", "auto") and ok else None
+        return model if tts in ("piper", "auto", "kokoro") and ok else None   # also Kokoro's backup
+
+    def kokoro_voice(self, name: str = "") -> kokoro.KokoroVoice | None:
+        """tts = "kokoro": the realistic voice, if installed (./install.sh --kokoro); else Piper."""
+        a = self.cfg["assistant"]
+        if a.get("tts") != "kokoro" and not name:
+            return None
+        if not kokoro.installed(ROOT / "models/kokoro"):
+            print("Kokoro isn't installed. Run ./install.sh --kokoro to add it. Using Piper.")
+            return None
+        rate = a.get("rate", 0)
+        return kokoro.KokoroVoice(ROOT / "models/kokoro", name or a.get("kokoro_voice", "af_heart"),
+                                  rate / 175 if rate else 1.0)
+
+    def voice_name(self) -> str:
+        if self.mac.kokoro:
+            return f"Kokoro, {kokoro.VOICES.get(self.mac.kokoro.voice, self.mac.kokoro.voice).split(' (')[0]}"
+        return "Piper" if self.mac.piper_model else f"macOS {self.cfg['assistant']['voice']}"
 
     def on(self, feature: str | None) -> bool:
         return feature is None or self.cfg.get("features", {}).get(feature, True)
@@ -140,7 +157,7 @@ class Assistant:
             "paused": self.paused,
             "listening": self.q is not None and not self.paused,      # False in --type mode
             "wake": self.wake_phrase if self.on("wake") else "",
-            "voice": "Piper" if self.mac.piper_model else f"macOS {a['voice']}",
+            "voice": self.voice_name(),
             "ai": self.cfg.get("ai", {}).get("providers", []) if self.on("ai") else [],
             "owner": a.get("owner", ""),
             "not_understood": a["not_understood"],
@@ -169,20 +186,24 @@ class Assistant:
                              "shortcuts": m.get("shortcuts", []), "run": bool(m.get("run"))} for n, m in self.commands.items()},
             # For Ollama: is it running (no key needed).
             "keys": {p: ai.ollama_running() if p == "ollama" else bool(ai.api_key(p)) for p in settings.PROVIDERS},
-            "options": {"apps": self.apps.apps, "shortcuts": self.shortcuts, "voices": mac_voices(), "mics": mics(),
-                        "piper": self.piper_model() is not None or (ROOT / "models/piper").exists()},
+            "options": {"apps": self.apps.apps, "shortcuts": self.shortcuts, "mics": mics(),
+                        "piper": self.piper_model() is not None or (ROOT / "models/piper").exists(),
+                        "kokoro": kokoro.installed(ROOT / "models/kokoro"), "kokoro_voices": kokoro.VOICES},
         }
 
     def preview(self, tts: str, voice: str) -> None:
         """A sample line in another voice, for the panel's "Listen" button."""
-        if tts not in ("piper", "say") or (tts == "say" and voice not in mac_voices()):
+        if tts not in ("piper", "kokoro") or (tts == "kokoro" and voice not in kokoro.VOICES):
             raise ValueError("unknown voice")
         a = self.cfg["assistant"]
         piper = ROOT / a.get("piper_voice", "models/piper/en_US-lessac-medium.onnx") if tts == "piper" else None
         if piper and not piper.exists():
             raise ValueError("Piper isn't installed")
+        voice_k = self.kokoro_voice(voice) if tts == "kokoro" else None
+        if tts == "kokoro" and not voice_k:
+            raise ValueError("Kokoro isn't installed")
         with self.speak_lock:
-            Mac(voice or a["voice"], self.mac.dry_run, a.get("rate", 0), piper).say(f"Hi, I'm {a['name']}. This is how I sound.")
+            Mac(a["voice"], self.mac.dry_run, a.get("rate", 0), piper, voice_k).say(f"Hi, I'm {a['name']}. This is how I sound.")
 
     def save_settings(self, body: dict) -> None:
         """Check, save to config.local.toml, then restart so every change takes effect."""
@@ -623,8 +644,7 @@ class Assistant:
             r = maps.eta(start, places[where])
         except (RuntimeError, OSError) as e:
             return self.say(f"I couldn't check the traffic: {e}.")
-        trip = "Getting home" if where == "home" else f"Getting to {where}"
-        self.say(f"{trip} takes about {r['minutes']} minutes right now. It's {maps.distance(r['km'])}.")
+        self.say(maps.traffic_sentence("Getting home" if where == "home" else f"Getting to {where}", r))
 
     def nearest(self, what: str) -> None:
         home = self.cfg.get("places", {}).get("home")
@@ -915,15 +935,6 @@ class Assistant:
             text = input("> ")
             if text.strip():
                 self.handle(text)
-
-
-def mac_voices() -> list[str]:
-    """English macOS voices for `say` (asked once, then remembered)."""
-    if not hasattr(mac_voices, "cache"):
-        out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True).stdout if IS_MAC else ""
-        mac_voices.cache = sorted({m.group(1) for line in out.splitlines()
-                                   if (m := re.match(r"^(.+?)\s+en_[A-Z]{2}\s", line))})
-    return mac_voices.cache
 
 
 def mics() -> list[str]:

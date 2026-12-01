@@ -10,13 +10,17 @@ import re
 import tomllib
 from pathlib import Path
 
+from .kokoro import VOICES as KOKORO_VOICES
+
 FEATURES = ["apps", "volume", "time", "screen", "reminders", "goodnight", "welcome", "wake", "ai",
             "spotify", "disk", "schedule", "exports", "projects", "maps", "shortcuts", "menus", "http"]
 PROVIDERS = ["ollama", "claude", "openai", "deepseek"]
 
 # key -> how to check it: a type, a tuple of allowed values, or a nested dict.
 EDITABLE = {
-    "assistant": {"name": str, "owner": str, "voice": str, "rate": int, "tts": ("auto", "piper", "say")},
+    "assistant": {"name": str, "owner": str, "rate": int, "tts": ("auto", "piper", "kokoro"),
+                  "kokoro_voice": tuple(KOKORO_VOICES),
+                  "replies": [str]},
     "wake": {"phrase": str},
     "places": {"home": str, "work": str},
     "listen": {"device": str},
@@ -54,6 +58,10 @@ def check(changes: dict, rules: dict = EDITABLE, where: str = "") -> dict:
             if value not in rule:
                 raise ValueError(f"{field}: must be one of {', '.join(rule)}")
             out[key] = value
+        elif rule == [str]:                          # a list of lines, e.g. replies
+            if not isinstance(value, list) or not 1 <= len(value) <= 30:
+                raise ValueError(f"{field}: must be 1 to 30 lines")
+            out[key] = [_text(v, field, 80) for v in value if _text(v, field, 80)]
         elif isinstance(rule, list):                 # a list of allowed words, e.g. providers
             if not isinstance(value, list) or any(v not in rule[0] for v in value) or len(set(value)) != len(value):
                 raise ValueError(f"{field}: must be a list of {', '.join(rule[0])}")

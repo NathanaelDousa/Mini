@@ -1,6 +1,6 @@
 #!/bin/bash
 # HOMEBASE installer for macOS (Apple Silicon). Run once:
-#   ./install.sh [--terminal | --ui] [--no-piper] [--claude]
+#   ./install.sh [--terminal | --ui] [--kokoro] [--claude]
 set -e
 cd "$(dirname "$0")"
 
@@ -49,6 +49,16 @@ if [[ " $* " != *" --no-piper "* ]] && [ ! -f "models/piper/$PIPER_VOICE.onnx" ]
   BASE=https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium
   curl -L -o "models/piper/$PIPER_VOICE.onnx" "$BASE/$PIPER_VOICE.onnx"
   curl -L -o "models/piper/$PIPER_VOICE.onnx.json" "$BASE/$PIPER_VOICE.onnx.json"
+fi
+
+# Optional: Kokoro, the realistic voice (~120 MB; heavier than Piper, chosen in Settings > Voice).
+if [[ " $* " == *" --kokoro "* ]] && [ ! -f "models/kokoro/voices-v1.0.bin" ]; then
+  echo "▶ Installing Kokoro, the realistic voice (~120 MB)..."
+  ./.venv/bin/pip install kokoro-onnx -q
+  mkdir -p models/kokoro
+  BASE=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+  curl -L -o models/kokoro/kokoro-v1.0.int8.onnx "$BASE/kokoro-v1.0.int8.onnx"
+  curl -L -o models/kokoro/voices-v1.0.bin "$BASE/voices-v1.0.bin"
 fi
 
 # Optional: Claude as the AI ([ai] in config.toml). ChatGPT and DeepSeek need nothing extra.

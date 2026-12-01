@@ -5,18 +5,20 @@
 [assistant]
 name = "Mini"
 owner = ""              # your name, for the panel's greeting (put it in config.local.toml)
-# Voice engine: "auto"  = Piper if installed (it is by default), otherwise say
-#               "piper" = natural neural voice, offline (~100 MB, installed by ./install.sh)
-#               "say"   = built-in macOS voices (lightest; ./install.sh --no-piper skips Piper)
+# Voice: "piper"  = light: quick, uses no memory between sentences (installed by ./install.sh)
+#        "kokoro" = realistic: sounds most human, but ~300 MB of RAM while talking (freed after
+#                   2 minutes) and about a second before it starts (./install.sh --kokoro)
+#        "auto"   = Piper. If neither works, the macOS voice below is the backup.
 tts = "auto"
 piper_voice = "models/piper/en_US-lessac-medium.onnx"
-# macOS voice for "say". Run `say -v '?'` to list them. Retro picks: Fred, Ralph, Trinoids, Zarvox
-voice = "Daniel"
+kokoro_voice = "af_heart"   # af_heart, af_bella, af_nicole, am_michael, am_fenrir, bf_emma, bm_george, bm_fable
+voice = "Daniel"            # backup macOS voice
 rate = 0                # speaking speed in words per minute (e.g. 160 = slower), 0 = normal
 greeting = "Welcome back. All systems nominal."
 not_understood = "Sorry, I did not catch that."
 # What it says when you only say "hey mini" ({owner} = your name, or "sir"). Picked at random.
-replies = ["Yes, {owner}?", "Yes?", "I'm listening."]
+replies = ["Yes, {owner}?", "Yes?", "I'm listening.", "What can I do for you?", "At your service.",
+           "Go ahead, {owner}.", "How can I help?", "I'm here.", "What do you need, {owner}?", "Ready when you are."]
 
 # Turn whole features on or off. Off = not loaded and its commands are ignored.
 [features]

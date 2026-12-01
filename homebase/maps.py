@@ -14,8 +14,26 @@ def _ask(*args: str) -> dict | list:
 
 
 def eta(origin: str, destination: str) -> dict:
-    """{"minutes": 21, "km": 19.0}, with current traffic."""
+    """{"minutes": 21, "usual": 17, "km": 19.0, "via": "A10"}: now (with traffic) and on empty roads."""
     return _ask("eta", origin, destination)
+
+
+def traffic_sentence(trip: str, r: dict) -> str:
+    """"Getting to work takes about 21 minutes via the A10, 19 kilometres. It's busy: 4 minutes more than usual." """
+    via = f" via {r['via']}" if r.get("via") else ""
+    out = f"{trip} takes about {r['minutes']} minutes{via}, {distance(r['km'])}."
+    usual = r.get("usual")
+    if not usual:
+        return out
+    extra = r["minutes"] - usual
+    if extra <= 1 or extra / usual < 0.1:
+        return out + " The roads are clear."
+    more = f"{extra} minutes more than usual"
+    if extra / usual < 0.3:
+        return out + f" There's a little traffic, {more}."
+    if extra / usual < 0.6:
+        return out + f" It's busy: {more}."
+    return out + f" There's heavy traffic: {more}."
 
 
 def nearby(what: str, around: str) -> list[dict]:

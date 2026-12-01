@@ -590,7 +590,7 @@ check("maps: asks for addresses first", said, ["I don't know where work is. Add 
                                                "Add your home address in Settings first, so I know where to look."])
 m.cfg["places"] = {"home": "Damrak 1, Amsterdam", "work": "Schiphol"}
 asked = []
-maps.eta = lambda a, b: asked.append((a, b)) or {"minutes": 21, "km": 19.0}
+maps.eta = lambda a, b: asked.append((a, b)) or {"minutes": 21, "usual": 16, "km": 19.0, "via": "A10"}
 maps.nearby = lambda what, around: [{"name": "Albert Heijn", "km": 0.3, "address": "Prins Hendrikkade 20"},
                                     {"name": "AH to go", "km": 0.1 + 0.4, "address": ""}]
 said.clear()
@@ -600,15 +600,50 @@ m.handle("where's the nearest supermarket")
 check("maps: from home to work, and from work to home", asked,
       [("Damrak 1, Amsterdam", "Schiphol"), ("Schiphol", "Damrak 1, Amsterdam")])
 check("maps: spoken answers", said, [
-    "Getting to work takes about 21 minutes right now. It's 19 kilometres.",
-    "Getting home takes about 21 minutes right now. It's 19 kilometres.",
+    "Getting to work takes about 21 minutes via A10, 19 kilometres. It's busy: 5 minutes more than usual.",
+    "Getting home takes about 21 minutes via A10, 19 kilometres. It's busy: 5 minutes more than usual.",
     "The nearest supermarket is Albert Heijn, 300 metres away, on Prins Hendrikkade 20. There's also AH to go, 500 metres away."])
+for now, usual, want in [(10, 10, "The roads are clear."), (11, 10, "The roads are clear."),
+                         (12, 10, "There's a little traffic, 2 minutes more than usual."),
+                         (20, 10, "There's heavy traffic: 10 minutes more than usual.")]:
+    check(f"traffic: {now} min vs {usual} usual -> {want!r}",
+          maps.traffic_sentence("Trip", {"minutes": now, "usual": usual, "km": 5}).endswith(want), True)
 def fail(*_):
     raise RuntimeError("Apple Maps didn't answer")
 maps.eta = fail
 said.clear()
 m.handle("how long to work")
 check("maps: says what went wrong", said, ["I couldn't check the traffic: Apple Maps didn't answer."])
+check("settings: your own answers after the wake word",
+      settings.check({"assistant": {"replies": ["Yes, {owner}?", " ", "Hm?"]}}), {"assistant": {"replies": ["Yes, {owner}?", "Hm?"]}})
+for bad in [{"replies": []}, {"replies": "Yes?"}, {"replies": ["x" * 81]}, {"kokoro_voice": "../../etc"}, {"tts": "say"}]:
+    try:
+        settings.check({"assistant": bad})
+        check(f"settings refuse {bad}", "accepted", "refused")
+    except ValueError:
+        check(f"settings refuse {str(bad)[:40]}", "refused", "refused")
+check("settings: a Kokoro voice", settings.check({"assistant": {"tts": "kokoro", "kokoro_voice": "bm_george"}}),
+      {"assistant": {"tts": "kokoro", "kokoro_voice": "bm_george"}})
+
+# Kokoro failing falls back to Piper, then the macOS voice: it always says something.
+class Broken:
+    voice, speed = "af_heart", 1.0
+    def speak(self, text): raise RuntimeError("model gone")
+spoken = []
+km = Mac("Daniel", dry_run=False, kokoro=Broken())
+km._run = lambda *cmd, **_: spoken.append(cmd)
+km.say("hello")
+check("voice: Kokoro broken -> still speaks (backup)", spoken[0][:3], ("say", "-v", "Daniel"))
+from homebase import kokoro
+KDIR = Path(__file__).resolve().parent.parent / "models/kokoro"
+if kokoro.installed(KDIR):                              # the realistic voice runs in its own process
+    import os as _os, tempfile as _tf, time
+    kv = kokoro.KokoroVoice(KDIR, keep_seconds=2)
+    wav_out = Path(_tf.mkdtemp()) / "k.wav"
+    kv.wav("Yes?", wav_out)
+    check("kokoro: makes speech in a worker process", wav_out.stat().st_size > 1000 and kv._worker.pid != _os.getpid(), True)
+    time.sleep(3)
+    check("kokoro: the worker quits when idle (all its memory back)", kv._worker.poll() is not None, True)
 check("settings: home and work can be set", settings.check({"places": {"home": "Damrak 1"}}), {"places": {"home": "Damrak 1"}})
 
 print(f"\nFAILS: {fails}")
