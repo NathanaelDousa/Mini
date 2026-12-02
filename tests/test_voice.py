@@ -25,7 +25,7 @@ from mini.apps import AppIndex
 INSTALLED = ["Adobe Photoshop 2026", "Adobe Premiere Pro 2026", "Visual Studio Code", "Brave Browser", "Spotify",
              "Finder", "Terminal", "Docker", "Safari", "Elgato Stream Deck"]
 AppIndex.from_system = classmethod(lambda cls, aliases=None: cls(INSTALLED, aliases))
-from mini.reminders import parse_reminder
+from mini.skills.reminders import parse_reminder
 from mini import menus
 
 # The app in front, faked: Photoshop-like menus (the real ones need Accessibility permission).

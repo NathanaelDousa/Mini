@@ -122,7 +122,7 @@ class Bench:
         a.q = FastQueue()
         listen = cfg["listen"]
         a.voice = Voice(ROOT / listen["model_path"], a.wake_phrase, listen["max_seconds"], a.q,
-                        a.apps.spoken_names(), a.phrases, True, True, True, [])
+                        a.apps.spoken_names(), a.phrases, True, True, [])
         a.voice.min_conf = cfg["wake"].get("min_confidence", 0.9)
         a.voice.apple = apple
         a.mac.say_quick = lambda text: None

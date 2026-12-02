@@ -1,4 +1,4 @@
-"""Voice reminders and timers.
+"""Reminders and timers: "remind me in ten minutes to…", "what are my reminders", "clear my timers".
 
 Understands things like:
   "remind me in twenty minutes to check the export"
@@ -16,6 +16,22 @@ import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+
+from ..commands import Intent
+
+FEATURE = "reminders"
+HELP = ("Reminders", "Reminders and timers", "set reminders and timers",
+        ["remind me in ten minutes to check the export", "set a timer for five minutes", "what are my reminders"])
+STARTS = ["remind me", "set a timer", "set a timer for", "set a reminder", "timer for",
+          "start a timer", "start a timer for"]                     # the rest can be any words
+PHRASES = [f"{s} [unk]" for s in STARTS] + [
+    "what are my reminders", "list my reminders", "my reminders", "show my reminders",
+    "clear my reminders", "clear my timers", "cancel my reminders", "cancel the timer", "stop the timer"]
+AI = "what are my reminders, clear my reminders, remind me in <number> minutes to <message>, remind me at <time> to <message>"
+ACTIONS = ["remind", "reminders_list", "reminders_clear"]
+FREE_TEXT = {"remind"}
+FIRST = True        # before Mini's maps rules: "remind me in ten minutes to drive to work" is a reminder
+ROOT = Path(__file__).resolve().parents[2]
 
 ONES = {"zero": 0, "oh": 0, "one": 1, "a": 1, "an": 1, "two": 2, "three": 3, "four": 4, "five": 5,
         "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
@@ -210,3 +226,63 @@ class ReminderStore:
         now = now or time.time()
         with self.lock:
             return [r for r in self.items if r.due <= now]
+
+
+store = ReminderStore(ROOT / "reminders.json")
+
+
+def parse(t: str, guard: bool = True) -> Intent | None:
+    if re.search(r"\b(clear|cancel|delete|remove|stop)\b.*\b(reminders?|timers?)\b", t):
+        return Intent("reminders_clear")
+    if re.search(r"\b(what|list|show|read)\b.*\breminders?\b|\bmy reminders\b", t):
+        return Intent("reminders_list")
+    if re.match(r"^(remind me|set (a )?(timer|reminder)|(start )?(a )?timer)\b", t):
+        return Intent("remind", t)
+    return None
+
+
+def handle(a, intent: Intent) -> None:
+    if intent.action == "remind":
+        add(a, intent.target)
+    elif intent.action == "reminders_list":
+        items = store.upcoming()
+        if not items:
+            a.say("You have no reminders.")
+        for r in items[:5]:
+            a.say(f"{r.message}, in {describe(r.due - time.time())}.")
+    else:
+        n = store.clear()
+        a.say(f"Cleared {n} reminder{'s' * (n != 1)}." if n else "You have no reminders.")
+
+
+def add(a, text: str) -> None:
+    r = parse_reminder(text)
+    if not r:
+        a.say("When should I remind you? For example: in twenty minutes, or at five pm.")
+        return
+    store.add(r)
+    due = datetime.fromtimestamp(r.due)
+    if r.due - time.time() < 3 * 3600:
+        when = f"in {describe(r.due - time.time())}"
+    else:
+        when = f"at {due:%-H:%M}" + (" tomorrow" if due.date() != datetime.now().date() else "")
+    a.say(f"OK, I'll remind you {when}.")
+    if a.cfg.get("reminders", {}).get("also_apple_reminders", False):
+        a.mac.add_apple_reminder(r.message, r.due - time.time())
+
+
+def ai_ok(command: str) -> bool:
+    """The AI may only set a reminder whose time Mini can read."""
+    return parse_reminder(command) is not None
+
+
+def tick(a, now: float) -> None:
+    for r in store.due(now):
+        try:
+            a.ring("Reminder", r.message, f"Reminder: {r.message}")
+        finally:                         # rung (or failed: its notification went first): never twice
+            store.remove(r.id)
+
+
+def status(a) -> dict:
+    return {"reminders": [{"id": r.id, "message": r.message, "due": r.due} for r in store.upcoming()]}

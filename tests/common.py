@@ -37,7 +37,9 @@ INSTALLED = ["Adobe Photoshop 2026", "Adobe Premiere Pro 2026", "Adobe Media Enc
 from mini.skills import news
 news._get = lambda url: (_ for _ in ()).throw(OSError("no network in tests"))
 AppIndex.from_system = classmethod(lambda cls, aliases=None: cls(INSTALLED, aliases))
-from mini.reminders import Reminder, ReminderStore, parse_reminder
+from mini.skills.reminders import Reminder, ReminderStore, parse_reminder
+from mini.skills import reminders as remskill
+remskill.store = ReminderStore(Path(tempfile.mkdtemp()) / "reminders.json")   # never the real reminders.json
 from mini import ai, helpers, menus, server, settings, skills
 from mini.actions import Mac
 from mini.main import send

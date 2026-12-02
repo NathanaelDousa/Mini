@@ -26,4 +26,20 @@ with tempfile.TemporaryDirectory() as d:
     s.remove("a")
     check("store survives reload", [r.id for r in ReminderStore(path).items], ["b"])
 
+# ── the reminders skill ──
+for text in ["remind me in ten minutes to drive to work", "remind me in an hour to find the nearest bakery"]:
+    check(f"reminder, not maps: {text!r}", parse(text, PHRASES).action, "remind")
+ra = Assistant(load_config(), dry_run=True)
+rsaid = []
+ra.say = rsaid.append
+ra.handle("remind me in ten minutes to stretch"); ra.handle("what are my reminders")
+check("reminders: set, then listed", (rsaid[0], rsaid[1].startswith("stretch, in")), ("OK, I'll remind you in 10 minutes.", True))
+check("reminders: in status for the panel", [r["message"] for r in ra.status()["reminders"]], ["stretch"])
+check("AI may set a reminder only with a time", (ra.ai_command_ok("remind me in five minutes to stretch"),
+                                                 ra.ai_command_ok("remind me to stretch")), (True, False))
+ra.handle("clear my reminders")
+check("reminders: cleared", (rsaid[-1], remskill.store.items), ("Cleared 1 reminder.", []))
+ra.cfg["features"]["reminders"] = False
+check("reminders off: not in status", "reminders" in ra.status(), False)
+
 finish()

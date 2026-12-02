@@ -188,8 +188,8 @@ q.mac.wake_display = lambda: q_said.append("woke")
 q.ring("Reminder", "stretch", "Reminder: stretch")
 check("quiet hours: a reminder is a notification only", (q_said, q_notes), ([], ["Reminder"]))
 with tempfile.TemporaryDirectory() as d:
-    q.reminders = ReminderStore(Path(d) / "reminders.json")
-    q.reminders.add(Reminder("r1", 100, "first")); q.reminders.add(Reminder("r2", 100, "second"))
+    remskill.store = ReminderStore(Path(d) / "reminders.json")
+    remskill.store.add(Reminder("r1", 100, "first")); remskill.store.add(Reminder("r2", 100, "second"))
     rang = []
     def flaky_ring(title, message, spoken, sound=True):
         rang.append(message)
@@ -201,9 +201,9 @@ with tempfile.TemporaryDirectory() as d:
         q.background_tick()
     except OSError:
         pass
-    check("reminders: one failing to ring doesn't lose the other", [r.id for r in q.reminders.items], ["r2"])
+    check("reminders: one failing to ring doesn't lose the other", [r.id for r in remskill.store.items], ["r2"])
     q.background_tick()
-    check("reminders: the other rings next, then is gone", (rang, q.reminders.items), (["first", "second"], []))
+    check("reminders: the other rings next, then is gone", (rang, remskill.store.items), (["first", "second"], []))
 
 # Kokoro failing falls back to Piper, then the macOS voice: it always says something.
 class Broken:

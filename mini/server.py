@@ -32,7 +32,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import ai, health
+from . import ai, health, skills
 
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 PANEL = Path(__file__).with_name("panel.html")
@@ -125,7 +125,9 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
                 app.set_ptt(bool(body.get("down")))
                 return self.reply(200, {"down": bool(body.get("down"))})
             if self.path == "/reminders/delete":
-                return self.reply(200, {"deleted": app.reminders.remove(str(body.get("id", "")))})
+                if not (rem := skills.BY_ACTION.get("remind")):
+                    return self.reply(404, {"error": "reminders aren't installed"})
+                return self.reply(200, {"deleted": rem.store.remove(str(body.get("id", "")))})
             try:                                    # errors here are messages for the panel
                 if self.path == "/settings":
                     app.save_settings(body)

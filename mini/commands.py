@@ -24,15 +24,12 @@ let's talk|let's chat|talk to me|conversation mode|that's all|that's it|bye|good
 yes|yes please|yeah|yeah please|yep|sure|go ahead|confirm|do it|no|no thanks
 and|then|and then|also
 save|save as|undo|redo|copy|paste|cut|select all|find|print|duplicate|new tab|close tab|new window|close window|new folder|zoom in|zoom out|enter full screen|minimize|reload page|show all tabs|bold|italic|underline
-what are my reminders|list my reminders|my reminders|show my reminders
-clear my reminders|clear my timers|cancel my reminders|cancel the timer|stop the timer
 how is the traffic to work|traffic to work|how long to work|how long to get to work|how long does it take to get to work
 how long to get home|how long does it take to get home|how is the traffic home|how long is the drive home
 """.replace("\n", "|").strip("|").split("|")
 # Starts of commands whose rest can be any words: the grammar hears the start, then the
 # audio is re-read without a grammar (see FREE_TEXT in main.py).
-FREE_STARTS = ["remind me", "set a timer", "set a timer for", "set a reminder", "timer for",
-               "start a timer", "start a timer for", "ask", "ask you", "question"]
+FREE_STARTS = ["ask", "ask you", "question"]
 NEAR_STARTS = ["where is the nearest", "nearest", "find the nearest", "closest", "where is the closest"]
 # "click export media", "run add artwork": the rest is a menu item or shortcut name.
 MENU_STARTS = ["click", "click on", "choose", "menu"]
@@ -49,15 +46,14 @@ MODE_STARTS = ["start", "go to", "go into", "let's go to", "let's go into", "swi
 MODE_PREFIX = re.compile(r"^(let s |lets )?(go (in)?to|switch (in)?to|turn on|activate|enable|start|time for) (the )?")
 
 
-def grammar_phrases(app_names: list[str], custom: list[str], reminders: bool = True,
-                    extra: list[str] = ()) -> list[str]:
+def grammar_phrases(app_names: list[str], custom: list[str], extra: list[str] = ()) -> list[str]:
     """Every sentence the grammar allows: fixed commands, open/close per app, your commands."""
     out = list(FIXED_PHRASES) + list(custom) + list(extra)
     for name in app_names:
         out += [name, f"open {name}", f"open the {name}", f"launch {name}", f"start {name}",
                 f"close {name}", f"quit {name}", f"and {name}"]      # "close photoshop and spotify"
     out += [f"{s} {c}" for s in MODE_STARTS for c in custom]
-    starts = (FREE_STARTS if reminders else []) + NEAR_STARTS + MENU_STARTS + SHORTCUT_STARTS
+    starts = FREE_STARTS + NEAR_STARTS + MENU_STARTS + SHORTCUT_STARTS
     out += [f"{s} [unk]" for s in starts]
     return out
 
@@ -81,8 +77,6 @@ def snap(heard: str, phrases: list[str], cutoff: float = 75) -> str:
 HELP = {
     "apps": ("Apps", "Open and close apps by name", "open and close apps",
              ["open photoshop", "close spotify", "close photoshop and spotify"]),
-    "reminders": ("Reminders", "Reminders and timers", "set reminders and timers",
-                  ["remind me in ten minutes to check the export", "set a timer for five minutes", "what are my reminders"]),
     "goodnight": ("Goodnight", "Closes apps, mutes, screen off", "shut everything down for the night", ["goodnight", "shut down"]),
     "maps": ("Traffic & places", "Apple Maps: travel times, nearest shops", "check traffic",
              ["how long to get home", "where is the nearest supermarket"]),
@@ -178,13 +172,9 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
              "shut it all down", "goodnight mode", "good night mode", "shut down", "shutdown"}:
         return Intent("goodnight")
 
-    # Reminders and timers
-    if re.search(r"\b(clear|cancel|delete|remove|stop)\b.*\b(reminders?|timers?)\b", t):
-        return Intent("reminders_clear")
-    if re.search(r"\b(what|list|show|read)\b.*\breminders?\b|\bmy reminders\b", t):
-        return Intent("reminders_list")
-    if re.match(r"^(remind me|set (a )?(timer|reminder)|(start )?(a )?timer)\b", t):
-        return Intent("remind", t)
+    for skill in SKILLS:                             # reminders: claimed by how the sentence starts
+        if skill.FIRST and (intent := skill.parse(t, guard)):
+            return intent
     if t in {"hello", "hi", "thanks", "thank you"}:
         return Intent("hello", t)
     if t in {"what can you do", "what can i say", "help", "what are your commands", "what do you do"}:
@@ -214,7 +204,7 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
         return Intent("shortcut", m.group(1))
 
     for skill in SKILLS:                             # weather, music, volume… (mini/skills/)
-        if intent := skill.parse(t, guard):
+        if not skill.FIRST and (intent := skill.parse(t, guard)):
             return intent
 
     for w in sorted(OPEN_WORDS, key=len, reverse=True):
@@ -241,7 +231,7 @@ from pathlib import Path  # noqa: E402
 
 # What a skill may leave out (see mini/skills/__init__.py): these stand in for it.
 OPTIONAL = {"HELP": None, "PHRASES": [], "STARTS": [], "WORDS": {}, "AI": "", "ACTIONS": [],
-            "parse": lambda t, guard=True: None, "handle": None,
+            "parse": lambda t, guard=True: None, "handle": None, "FIRST": False, "ai_ok": None,
             "FREE_TEXT": set(), "LOCAL_ONLY": set(), "SETTINGS": {}, "installed": lambda: True,
             "tick": None, "prompt": None, "status": None, "health": None, "woken": None}
 SKILLS = [importlib.import_module(f"{__package__}.skills.{m.name}")

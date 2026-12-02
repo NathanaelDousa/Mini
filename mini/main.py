@@ -34,7 +34,6 @@ from .actions import IS_MAC, Mac
 from .apps import AppIndex
 from .clap import ClapDetector
 from .commands import HELP, OPEN_ENDED, Intent, normalize, parse
-from .reminders import ReminderStore, describe, parse_reminder
 from . import ai, helpers, kokoro, maps, menus, server, settings, skills
 from .skills import memory, news
 from .voice import BLOCK, RATE, Voice
@@ -42,8 +41,7 @@ from .voice import BLOCK, RATE, Voice
 ROOT = Path(__file__).resolve().parent.parent
 
 # Which [features] switch each built-in intent belongs to. Anything not listed is always on.
-FEATURE = {"open": "apps", "close": "apps", "remind": "reminders", "reminders_list": "reminders",
-           "reminders_clear": "reminders", "goodnight": "goodnight", "ask": "ai", "traffic": "maps", "near": "maps",
+FEATURE = {"open": "apps", "close": "apps", "goodnight": "goodnight", "ask": "ai", "traffic": "maps", "near": "maps",
            "menu": "menus", "shortcut": "shortcuts",
            **{action: s.FEATURE for action, s in skills.BY_ACTION.items()}}
 # Conversation ("let's talk"): only a small rolling history is sent, so a turn costs a few
@@ -62,10 +60,10 @@ ANSWER_LENGTH = {"short": ("one short sentence", 200, 100),      # [ai] answer_l
 TALK_END = {"thanks", "thank you", "thanks mini", "thank you mini", "stop", "that s all thanks"}
 # One way to say each command, for the AI (every variant would cost tokens for nothing).
 # Never goodnight: the AI may not run it.
-AI_COMMANDS = ", ".join(["what are my reminders, clear my reminders, save, undo, new tab",
+AI_COMMANDS = ", ".join(["save, undo, new tab",
                          *(s.AI for s in skills.SKILLS if s.AI)])
 # Commands whose text can be any words, so the audio is re-read without the command vocabulary.
-FREE_TEXT = {"remind", "ask", "near", "menu", "shortcut", *(a for s in skills.SKILLS for a in s.FREE_TEXT)}
+FREE_TEXT = {"ask", "near", "menu", "shortcut", *(a for s in skills.SKILLS for a in s.FREE_TEXT)}
 # Never run by the AI, and never sent to it first (AI mode "always").
 LOCAL_ONLY = {"goodnight", "cancel", *(a for s in skills.SKILLS for a in s.LOCAL_ONLY)}
 
@@ -95,7 +93,6 @@ class Assistant:
         # "work", "work mode" and any extra phrases all trigger [commands.work]
         self.phrases = {normalize(p): name for name, c in self.commands.items()
                         for p in [name, f"{name} mode", *c.get("phrases", [])]}
-        self.reminders = ReminderStore(ROOT / "reminders.json")
         self.shortcuts = menus.shortcut_names() if self.on("shortcuts") else []   # your Apple Shortcuts
         self.pending_confirm: tuple[Callable[[], None], float] | None = None   # (what to do, when) waiting for "yes"
         self.menu_choice: tuple[list[list[str]], float] | None = None   # (submenu items, when) waiting for "which one"
@@ -273,7 +270,6 @@ class Assistant:
             "activity": self.last_24h(),
             "commands": [{"name": n, "say": c.get("say", ""), "open": c.get("open", []),
                           "shortcuts": c.get("shortcuts", [])} for n, c in self.commands.items()],
-            "reminders": [{"id": r.id, "message": r.message, "due": r.due} for r in self.reminders.upcoming()],
             "recent": list(self.recent),
             "usage": self.usage(),
             "latency": list(self.latency),
@@ -548,17 +544,6 @@ class Assistant:
                     m.run_shortcut(name)
             if c.get("run"):
                 m.run_shell(c["run"])
-        elif intent.action == "remind":
-            self.add_reminder(intent.target)
-        elif intent.action == "reminders_list":
-            items = self.reminders.upcoming()
-            if not items:
-                self.say("You have no reminders.")
-            for r in items[:5]:
-                self.say(f"{r.message}, in {describe(r.due - time.time())}.")
-        elif intent.action == "reminders_clear":
-            n = self.reminders.clear()
-            self.say(f"Cleared {n} reminder{'s' * (n != 1)}." if n else "You have no reminders.")
         elif intent.action == "goodnight":
             self.goodnight(confirm=False)
         elif intent.action in skills.BY_ACTION:     # weather, music, volume… (mini/skills/)
@@ -704,8 +689,8 @@ class Assistant:
             return "run" not in self.commands[intent.target]
         if intent.action in ("open", "close"):
             return not intent.fallback and self.apps.resolve(intent.target) is not None
-        if intent.action == "remind":
-            return parse_reminder(command) is not None
+        if (skill := skills.BY_ACTION.get(intent.action)) and skill.ai_ok:
+            return skill.ai_ok(command)
         if intent.action == "shortcut":
             return self.find_shortcut(intent.target) is not None
         if intent.action == "menu":                # only items that really exist (risky ones still ask "yes?")
@@ -731,7 +716,6 @@ class Assistant:
                 "with a question mark (the user can answer it). If the words are garbled or clearly not meant for you (background talk, TV), "
                 "leave both empty.\n\n"
                 f"Commands: {AI_COMMANDS}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>, "
-                "remind me in <number> minutes to <message>, remind me at <time> to <message>, "
                 "how long to work, how long to get home, nearest <kind of place>.\n"
                 f"Apps: {', '.join(relevant(text, self.apps.apps, 12))}." + self.ai_app_context(text)
                 + self.personal(text))
@@ -909,7 +893,7 @@ class Assistant:
 
     def start_background(self) -> None:
         """Time-based checks and the HTTP endpoint, if their features are on."""
-        if self.on("reminders") or self.skills_on("tick"):
+        if self.skills_on("tick"):
             threading.Thread(target=self.background_loop, daemon=True).start()
         if self.on("http"):
             h = self.cfg.get("http", {})
@@ -920,22 +904,7 @@ class Assistant:
             except OSError as e:            # e.g. Mini already running and using the port
                 print(f"HTTP endpoint not started ({e.strerror}).")
 
-    # ── reminders ──
-    def add_reminder(self, text: str) -> None:
-        r = parse_reminder(text)
-        if not r:
-            self.say("When should I remind you? For example: in twenty minutes, or at five pm.")
-            return
-        self.reminders.add(r)
-        due = datetime.fromtimestamp(r.due)
-        if r.due - time.time() < 3 * 3600:
-            when = f"in {describe(r.due - time.time())}"
-        else:
-            when = f"at {due:%-H:%M}" + (" tomorrow" if due.date() != datetime.now().date() else "")
-        self.say(f"OK, I'll remind you {when}.")
-        if self.cfg.get("reminders", {}).get("also_apple_reminders", False):
-            self.mac.add_apple_reminder(r.message, r.due - time.time())
-
+    # ── getting your attention (reminders, schedule, exports, disk) ──
     def ring(self, title: str, message: str, spoken: str, sound: bool = True) -> None:
         """Get your attention: wake the screen, notification, sound, then speak."""
         cfg = self.cfg.get("reminders", {})
@@ -963,12 +932,12 @@ class Assistant:
         return start <= t < end if start <= end else (t >= start or t < end)
 
     def background_loop(self) -> None:
-        """One light thread for everything time-based: reminders, and the skills' tick() (schedule,
+        """One light thread for everything time-based: the skills' tick() (reminders, schedule,
         exports, disk, calls)."""
         while True:
             try:
                 self.background_tick()
-            except Exception:                  # one bad reminder must not stop the others
+            except Exception:                  # never stop the thread
                 import traceback
                 traceback.print_exc()
             time.sleep(1)
@@ -976,12 +945,6 @@ class Assistant:
     def background_tick(self) -> None:
         """One second of the background thread."""
         now = time.time()
-        if self.on("reminders"):
-            for r in self.reminders.due():
-                try:
-                    self.ring("Reminder", r.message, f"Reminder: {r.message}")
-                finally:                         # rung (or failed: its notification went first): never twice
-                    self.reminders.remove(r.id)
         for s in self.skills_on("tick"):
             try:
                 s.tick(self, now)
@@ -1138,7 +1101,7 @@ class Assistant:
             listen = self.cfg["listen"]
             self.voice = Voice(ROOT / listen["model_path"], self.wake_phrase, listen["max_seconds"], q,
                                self.apps.spoken_names(), self.phrases, listen.get("use_grammar", True),
-                               self.on("reminders"), use_wake,
+                               use_wake,
                                [f"{s} {normalize(n)}" for n in self.shortcuts for s in ("run", "shortcut", "run shortcut")])
         if self.voice:
             self.voice.min_conf = self.cfg.get("wake", {}).get("min_confidence", 0.9)

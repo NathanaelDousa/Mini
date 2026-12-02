@@ -12,16 +12,19 @@ Every module in this folder is a skill (mini/commands.py loads them, in name ord
 
 Optional (commands.OPTIONAL fills in what's left out). The functions only run while FEATURE is on:
   STARTS      starts of sentences whose rest can be any words ("remember that")
+  FIRST       True: tried before Mini's own rules for maps, menus and shortcuts (reminders)
   FREE_TEXT   its actions whose words can be anything: the audio is re-read without the grammar
   LOCAL_ONLY  its actions the AI may never run
   SETTINGS    {config group: rules} the panel may change, checked like settings.EDITABLE
   installed() -> bool                its model or package is present (False: the skill isn't loaded)
   tick(a, now)                       every second, from the background thread (now = time.time())
   prompt(a, text) -> str             context for the AI prompt ("" for none)
+  ai_ok(command) -> bool             may the AI run this command of yours? (default: yes)
+  woken(a)                           a clap just woke the Mac (welcome)
   status(a) -> dict                  merged into GET /status, for the panel
   health(a) -> list                  rows for the Health card (health.item(...))
 
-Skills are tried after Mini's own rules for reminders, maps, menus and shortcuts, and
+Skills are tried after Mini's own rules for maps, menus and shortcuts (unless FIRST), and
 before "open/close <app>".
 """
 

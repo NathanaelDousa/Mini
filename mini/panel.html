@@ -717,6 +717,7 @@
   }
 
   function render(s) {
+    s.reminders ??= [];            // missing: the reminders skill is off
     state = s;
     const on = s.listening && !s.paused;
     $("avatar").textContent = (s.owner || s.name).charAt(0).toUpperCase();

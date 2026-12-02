@@ -57,10 +57,10 @@ port = srv.server_address[1]
 check("http: GET /settings", get(port, "/settings")[0], 200)
 check("http: forbidden setting -> 400 with a message",
       post(port, json.dumps({"settings": {"http": {"token": ""}}}).encode(), JSON), (400, None))
-a.reminders = ReminderStore(Path(tempfile.mkdtemp()) / "r.json")
-a.reminders.add(Reminder("abc", 9e12, "stretch"))
+remskill.store = ReminderStore(Path(tempfile.mkdtemp()) / "r.json")
+remskill.store.add(Reminder("abc", 9e12, "stretch"))
 req = urllib.request.Request(f"http://127.0.0.1:{port}/reminders/delete", data=b'{"id": "abc"}', headers=JSON)
-check("http: delete one reminder", (json.load(urllib.request.urlopen(req))["deleted"], a.reminders.items), (True, []))
+check("http: delete one reminder", (json.load(urllib.request.urlopen(req))["deleted"], remskill.store.items), (True, []))
 req = urllib.request.Request(f"http://127.0.0.1:{port}/key", headers=JSON,
                              data=json.dumps({"provider": "deepseek", "key": 'sk-abc" ; rm -rf ~'}).encode())
 try:
