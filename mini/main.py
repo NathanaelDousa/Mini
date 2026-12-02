@@ -54,6 +54,8 @@ FEATURE = {"open": "apps", "close": "apps", "sleep": "screen",
 # Conversation ("let's talk"): only a small rolling history is sent, so a turn costs a few
 # hundred tokens instead of the thousands of the full command/app/menu list.
 IT = re.compile(r"^(open|close|quit|launch|start)( it| that| this)( app| again)?$")   # "close it"
+# An AI answer that offers something: only then does a "yes" go back to the AI (not a stray "yeah").
+OFFER = re.compile(r"\b(if you'?d like|if you want|want me to|shall i|should i|would you like)\b", re.I)
 PTT_MAX_SECONDS = 20          # push to talk: the longest one command can be
 TALK_KEEP = 6            # messages kept word for word (three back-and-forths)
 TALK_CHARS = 1200        # ...and at most this many characters of them
@@ -481,7 +483,9 @@ class Assistant:
             if confirm and time.time() - confirm[1] < 30:
                 self.last_answer = None
                 confirm[0]()
-            elif self.last_answer and time.time() - self.last_answer[2] < 30:   # "…if you'd like." "yes please"
+            elif ((self.ai_question and time.time() - self.ai_question[2] < 30)      # "Want me to open News?"
+                  or (self.last_answer and time.time() - self.last_answer[2] < 30
+                      and OFFER.search(self.last_answer[1]))):                  # "…if you'd like." "yes please"
                 self.ask_ai(text)
             else:                                  # a "yeah" in the room, nothing was asked: say nothing
                 print("  (yes, but nothing to confirm)")

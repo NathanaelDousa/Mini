@@ -477,6 +477,21 @@ ai.ask = fake_ask({"command": "", "answer": "I can open the News app if you'd li
 a.handle_and_follow_up("what's new in films")
 check("follow-up: 'yes please' to an AI offer goes back to the AI, with its offer",
       (len(calls), "News app" in calls[-1][1]), (2, True))
+heard = iter(["yeah", ""])
+calls.clear()
+ai.ask = fake_ask({"command": "", "answer": "The Eiffel Tower is about 330 metres tall."})
+a.handle_and_follow_up("how tall is the eiffel tower")
+check("follow-up: a stray 'yeah' after a plain answer (no offer) stays here", len(calls), 1)
+heard = iter(["yes", ""])
+calls.clear()
+ai.ask = fake_ask({"command": "", "answer": "Want me to open the News app?"})
+a.handle_and_follow_up("what's the latest news")
+check("follow-up: 'yes' to an AI offer asked as a question goes back to the AI",
+      (len(calls), "News app" in calls[-1][1]), (2, True))
+check("offer: what counts as an offer",
+      [bool(hb.OFFER.search(s)) for s in ["I can open it if you'd like.", "Shall I set a timer?", "Want me to play it?",
+                               "Would you like me to read it?", "It's 330 metres tall.", "I can't tell."]],
+      [True, True, True, True, False, False])
 ai.ask = lambda c, s, t, **kw: None
 a.handle("let's talk"); said.clear()
 a.handle("why is the sky blue")
