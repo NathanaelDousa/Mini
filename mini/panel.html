@@ -470,7 +470,7 @@
                 Heavier: ~300 MB of memory while talking (freed 2 minutes later) and about a second before it starts.</small></div>
               <div class="vact"><button type="button" class="soft" data-listen>Listen</button>
                 <span class="state">In use</span><button type="button" class="cta" data-switch>Switch to this</button></div>
-              <label class="field"><span>Which voice</span><select id="sKokoroVoice"></select></label>
+              <label class="field" data-module="kokoro"><span>Which voice</span><select id="sKokoroVoice"></select></label>
             </div>
           </div>
           <label class="field"><span>Speed</span><select id="sRate"><option value="0">Normal</option><option value="150">Slower</option><option value="215">Faster</option></select></label>
@@ -1009,7 +1009,7 @@
     const v = conf.values, o = conf.options;
     $("sOwner").value = v.assistant.owner || ""; $("sName").value = v.assistant.name || "";
     tts = v.assistant.tts || "auto";
-    options($("sKokoroVoice"), Object.entries(o.kokoro_voices), v.assistant.kokoro_voice || "af_heart");
+    options($("sKokoroVoice"), Object.entries(o.voices.kokoro || {}), v.assistant.kokoro_voice || "af_heart");
     options($("sRate"), [["0", "Normal"], ["150", "Slower"], ["215", "Faster"]], String(v.assistant.rate || 0));
     $("sWake").value = v.wake.phrase || "";
     $("sCalls").checked = v.wake.pause_in_calls ?? true;
@@ -1073,11 +1073,11 @@
   $("settingsForm").addEventListener("change", () => saved && dirty());
   // Voice: the one in use on top ("In use"), the other with "Switch to this" (saves right away).
   // "auto" (the default) means Piper when it's installed.
-  const activeVoice = () => tts === "kokoro" && conf.options.kokoro ? "kokoro" : "piper";
+  const activeVoice = () => tts === "kokoro" && "kokoro" in conf.options.voices ? "kokoro" : "piper";
   function voiceRows() {
     const active = activeVoice();
     document.querySelectorAll("#sVoices .vrow").forEach(row => {
-      const on = row.dataset.tts === active, missing = !conf.options[row.dataset.tts];
+      const on = row.dataset.tts === active, missing = !(row.dataset.tts in conf.options.voices);
       row.classList.toggle("active", on);
       row.style.order = on ? 0 : 1;
       row.querySelector(".state").hidden = !on;
@@ -1085,8 +1085,8 @@
       row.querySelector("[data-listen]").hidden = missing;
       row.querySelector(".field") && (row.querySelector(".field").hidden = missing);
     });
-    if (!conf.options.kokoro) $("vKokoroNote").textContent = "Kokoro · sounds most human. Not installed: run ./install.sh --kokoro (~120 MB).";
-    if (!conf.options.piper) $("vPiperNote").textContent = "Piper · not installed: run ./install.sh (~100 MB).";
+    if (!("kokoro" in conf.options.voices)) $("vKokoroNote").textContent = "Kokoro · sounds most human. Not installed: run ./install.sh --kokoro (~120 MB).";
+    if (!("piper" in conf.options.voices)) $("vPiperNote").textContent = "Piper · not installed: run ./install.sh (~100 MB).";
   }
   $("sVoices").addEventListener("click", async e => {
     const row = e.target.closest(".vrow"); if (!row) return;
@@ -1185,7 +1185,7 @@
     const features = { ai: $("sAi").checked };
     document.querySelectorAll("[data-f]").forEach(x => features[x.dataset.f] = x.checked);
     const form = {
-      assistant: { owner: $("sOwner").value.trim(), name: $("sName").value.trim(), kokoro_voice: $("sKokoroVoice").value, rate: +$("sRate").value, tts,
+      assistant: { owner: $("sOwner").value.trim(), name: $("sName").value.trim(), ...(has("kokoro") && { kokoro_voice: $("sKokoroVoice").value }), rate: +$("sRate").value, tts,
                    replies: $("sReplies").value.split("\n").map(l => l.trim()).filter(Boolean) },
       wake: { phrase: $("sWake").value.trim().toLowerCase(), pause_in_calls: $("sCalls").checked, min_confidence: +$("sWakeSens").value },
       quiet: { from: $("sQuietFrom").value, to: $("sQuietTo").value },

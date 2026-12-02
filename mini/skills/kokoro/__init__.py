@@ -3,7 +3,7 @@
 
 To feel quick it streams (the next sentence is made while this one plays) and stays loaded
 for `keep_seconds` after it last spoke, in its own process, which then quits (all memory back).
-Installed with ./install.sh --kokoro (models/kokoro/).
+A voice module (see mini/skills/__init__.py): installed with ./install.sh --kokoro (models/kokoro/).
 """
 from __future__ import annotations
 
@@ -20,25 +20,36 @@ from pathlib import Path
 
 import numpy as np
 
+from ...helpers import ROOT, lead_in
+
 # A few of its English voices (the best-rated first). a = American, b = British; f/m = female/male.
 VOICES = {"af_heart": "Heart (American, female)", "af_bella": "Bella (American, female)",
           "af_nicole": "Nicole (American, female, soft)", "am_michael": "Michael (American, male)",
           "am_fenrir": "Fenrir (American, male, deep)", "bf_emma": "Emma (British, female)",
           "bm_george": "George (British, male)", "bm_fable": "Fable (British, male)"}
 MODEL, VOICE_FILE = "kokoro-v1.0.int8.onnx", "voices-v1.0.bin"
-LEAD = 0.3   # seconds of silence before the first word, on Bluetooth: headphones wake up on it, not on the speech
+FOLDER = ROOT / "models/kokoro"
+FEATURE = "kokoro"
+SETTINGS = {"assistant": {"kokoro_voice": tuple(VOICES)}}
 
 
-def installed(folder: Path) -> bool:
+def installed(folder: Path = FOLDER) -> bool:
     if not ((folder / MODEL).exists() and (folder / VOICE_FILE).exists()):
         return False
     import importlib.util
     return importlib.util.find_spec("kokoro_onnx") is not None    # without importing it (RAM)
 
 
-def lead_in() -> float:
-    from .helpers import bluetooth_output
-    return LEAD if bluetooth_output() else 0
+def voice(a, pick: str | None = None) -> KokoroVoice | None:
+    """[assistant] tts = "kokoro"; `pick`: a voice for the panel's "Listen" (a sample)."""
+    c = a.cfg["assistant"]
+    if pick is None and c.get("tts") != "kokoro":
+        return None
+    if pick and pick not in VOICES:
+        raise ValueError("unknown voice")
+    rate = c.get("rate", 0)
+    return KokoroVoice(FOLDER, pick or c.get("kokoro_voice", "af_heart"), rate / 175 if rate else 1.0,
+                       120 if pick is None else 5)      # a sample: its ~280 MB worker quits right after
 
 
 def sentences(text: str) -> list[str]:
@@ -55,6 +66,10 @@ class KokoroVoice:
         self.lang = "en-gb" if voice.startswith("b") else "en-us"
         self._worker: subprocess.Popen | None = None
         self._lock = threading.Lock()
+        self.label = f"Kokoro, {VOICES.get(voice, voice).split(' (')[0]}"
+
+    def __repr__(self) -> str:                         # what a cached sound file was made with
+        return f"Kokoro({self.voice}, {self.speed})"
 
     def warm(self) -> None:
         """Start the worker now (it loads the model while you're still talking), without waiting."""
@@ -64,8 +79,8 @@ class KokoroVoice:
     def _start(self) -> None:
         if self._worker is None or self._worker.poll() is not None:
             self._worker = subprocess.Popen(
-                [sys.executable, "-m", "mini.kokoro", str(self.folder), str(self.keep)],
-                cwd=Path(__file__).resolve().parent.parent, text=True,
+                [sys.executable, "-m", "mini.skills.kokoro", str(self.folder), str(self.keep)],
+                cwd=ROOT, text=True,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     def _make(self, text: str, path: str | Path, lead: float = 0) -> None:
@@ -169,7 +184,3 @@ def _write(path, samples: np.ndarray, rate: int) -> None:
         w.setsampwidth(2)
         w.setframerate(rate)
         w.writeframes((np.clip(samples, -1, 1) * 32767).astype(np.int16).tobytes())
-
-
-if __name__ == "__main__":
-    worker(Path(sys.argv[1]), float(sys.argv[2]))

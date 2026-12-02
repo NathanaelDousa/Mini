@@ -10,7 +10,6 @@ import re
 import tomllib
 from pathlib import Path
 
-from .kokoro import VOICES as KOKORO_VOICES
 from .skills import SKILLS
 
 # Mini's own switches, then one per installed skill (a skill that isn't installed has none)
@@ -27,8 +26,7 @@ SHORTCUT = re.compile(r"^$|^((control|ctrl|option|opt|alt|shift|command|cmd)\+)+
 
 # key -> how to check it: a type, a tuple of allowed values, a pattern, or a nested dict.
 EDITABLE = {
-    "assistant": {"name": str, "owner": str, "rate": int, "tts": ("auto", "piper", "kokoro"),
-                  "kokoro_voice": tuple(KOKORO_VOICES),
+    "assistant": {"name": str, "owner": str, "rate": int, "tts": ("auto", *(s.NAME for s in SKILLS if s.voice)),
                   "replies": [str]},
     "wake": {"phrase": WAKE_PHRASE, "pause_in_calls": bool, "min_confidence": (0.75, 0.9, 0.97)},
     "listen": {"device": str, "more_seconds": int, "answer_seconds": int, "free_speech": ("vosk", "apple"),
@@ -44,8 +42,6 @@ EDITABLE = {
            "openai": {"model": str},
            "deepseek": {"model": str}},
 }
-for _s in SKILLS:
-    EDITABLE.update(_s.SETTINGS)
 NAME = re.compile(r"^[a-z][a-z0-9 ]{0,29}$")       # a mode name you can say: "work", "late night"
 
 
@@ -147,6 +143,10 @@ def merge(base: dict, extra: dict) -> None:
             merge(base[k], v)
         else:
             base[k] = v
+
+
+for _s in SKILLS:                                   # under its own group, or added to Mini's (kokoro_voice)
+    merge(EDITABLE, _s.SETTINGS)
 
 
 def save_local(path: Path, changes: dict) -> None:

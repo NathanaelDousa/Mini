@@ -1,0 +1,10 @@
+name = "piper"
+label = "Piper voice"
+about = "The light, natural voice (without it Mini uses the macOS voice)"
+default = true
+online = false
+pip = ["piper-tts"]
+models = [
+  {url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json", sha256 = "efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0", to = "models/piper/en_US-lessac-medium.onnx.json"},
+  {url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx", sha256 = "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f", to = "models/piper/en_US-lessac-medium.onnx", size = "(~60 MB)"},
+]

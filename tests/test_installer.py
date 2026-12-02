@@ -15,6 +15,10 @@ on = installer.choose(["news", "weather"])
 check("installer: --features turns those on and the rest off", (on["news"], on["reminders"], saved[-1] == {"features": on}),
       (True, False, True))
 check("installer: weather without maps is off too", on["weather"], False)
+check("installer: voices are listed even when not installed; --features leaves them as they were",
+      (on["piper"], on["kokoro"]), (True, False))
+on = installer.choose(["news"], also=["kokoro"], without=["piper"])
+check("installer: --kokoro and --no-piper", (on["news"], on["kokoro"], on["piper"]), (True, True, False))
 import builtins
 answers, asked = iter(["n", ""] + [""] * 30), []
 real_input, real_tty = builtins.input, sys.stdin.isatty
@@ -32,13 +36,13 @@ except SystemExit:
 
 # plan: what the features that are on need (a fake module with a package and a model)
 fake = SimpleNamespace(**commands.OPTIONAL)
-vars(fake).update(__name__="mini.skills.fakevoice", FEATURE="fakevoice", MODULE={
+vars(fake).update(__name__="mini.skills.fakevoice", NAME="fakevoice", FEATURE="fakevoice", MODULE={
     "label": "Fake voice", "about": "x", "pip": ["fake-onnx"],
     "models": [{"url": "https://example.com/v.onnx", "sha256": "ab12", "to": "models/fake/v.onnx", "size": "(~5 MB)"}]})
-commands.SKILLS.append(fake)
+commands.ALL.append(fake)
 check("installer: plan lists packages and downloads", installer.plan()[-2:],
       ["pip fake-onnx", "get ab12 models/fake/v.onnx https://example.com/v.onnx Fake voice (~5 MB)"])
-commands.SKILLS.remove(fake)
+commands.ALL.remove(fake)
 settings.save_local = real_save
 
 # install.sh's fetch(): a download that doesn't match its checksum isn't kept (file:// URL: no network)

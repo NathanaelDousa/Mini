@@ -35,6 +35,14 @@ Optional (commands.OPTIONAL fills in what's left out). The functions only run wh
   status(a) -> dict                  merged into GET /status, for the panel
   health(a) -> list                  rows for the Health card (health.item(...))
 
+A voice module (kokoro, piper) has no parse/handle; it declares:
+  voice(a, pick=None) -> engine | None   the voice to speak with for [assistant] tts (None: not this one);
+                                     pick = a voice for the panel's "Listen" sample. An engine has `label`,
+                                     speak(parts, play, stop), wav(text, path), warm() and a repr that says
+                                     what it sounds like (cached sound files are named after it)
+  VOICES      {name: label} it can choose between ([assistant] kokoro_voice), for the panel
+The installer lists a voice only when it has something to install (pip or models).
+
 Skills are tried after Mini's own rules for menus and shortcuts (unless ORDER < 50), and
 before "open/close <app>".
 """

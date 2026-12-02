@@ -1,6 +1,6 @@
 #!/bin/bash
 # Mini installer for macOS (Apple Silicon). Run once:
-#   ./install.sh [--terminal | --ui] [--kokoro] [--claude] [--features news,maps,...] [--yes]
+#   ./install.sh [--terminal | --ui] [--kokoro] [--no-piper] [--claude] [--features news,maps,...] [--yes]
 # Without --features it asks which features you want (a checklist from mini/skills/*/module.toml).
 # With --features (or --yes, or from a script) it asks nothing, downloads included.
 set -e
@@ -73,29 +73,6 @@ if [ ! -d "models/$MODEL" ]; then
   unzip -q "models/$MODEL.zip" -d models && rm "models/$MODEL.zip"
 fi
 
-# Natural Piper voice, on by default (skip with --no-piper). Other voices: https://rhasspy.github.io/piper-samples
-PIPER_VOICE=en_US-lessac-medium
-if [[ " $* " != *" --no-piper "* ]] && [ ! -f "models/piper/$PIPER_VOICE.onnx" ] \
-   && ok_to_download "the natural Piper voice (~100 MB; without it Mini uses the macOS voice)" "huggingface.co"; then
-  echo "▶ Installing the Piper voice (~100 MB)..."
-  ./.venv/bin/pip install piper-tts -q
-  mkdir -p models/piper
-  BASE=https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium
-  fetch "$BASE/$PIPER_VOICE.onnx.json" "models/piper/$PIPER_VOICE.onnx.json"
-  fetch "$BASE/$PIPER_VOICE.onnx" "models/piper/$PIPER_VOICE.onnx"    # last: it's what the check above looks for
-fi
-
-# Optional: Kokoro, the realistic voice (~120 MB; heavier than Piper, chosen in Settings > Voice).
-if [[ " $* " == *" --kokoro "* ]] && [ ! -f "models/kokoro/voices-v1.0.bin" ] \
-   && ok_to_download "Kokoro, the realistic voice (~120 MB)" "github.com"; then
-  echo "▶ Installing Kokoro, the realistic voice (~120 MB)..."
-  ./.venv/bin/pip install kokoro-onnx -q
-  mkdir -p models/kokoro
-  BASE=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
-  fetch "$BASE/kokoro-v1.0.int8.onnx" models/kokoro/kokoro-v1.0.int8.onnx
-  fetch "$BASE/voices-v1.0.bin" models/kokoro/voices-v1.0.bin              # last: it's what the check above looks for
-fi
-
 # Optional: Claude as the AI ([ai] in config.toml). ChatGPT and DeepSeek need nothing extra.
 if [[ " $* " == *" --claude "* ]]; then
   echo "▶ Installing the Anthropic SDK for Claude..."
@@ -104,7 +81,11 @@ fi
 
 # Features: a checklist from each skill's module.toml (or --features), saved to config.local.toml.
 # Then what the chosen ones need: Python packages, and downloads (each asked about first).
-./.venv/bin/python -m mini.installer choose $FEATURES
+# The voices are modules too: --kokoro adds Kokoro, --no-piper leaves out Piper (without it Mini uses the macOS voice).
+ALSO=""; WITHOUT=""
+[[ " $* " == *" --kokoro "* ]] && ALSO="kokoro"
+[[ " $* " == *" --no-piper "* ]] && WITHOUT="piper"
+./.venv/bin/python -m mini.installer choose $FEATURES --also="$ALSO" --without="$WITHOUT"
 while read -r kind a b c d; do
   if [ "$kind" = pip ]; then
     ./.venv/bin/pip install -q "$a"

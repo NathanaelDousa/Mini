@@ -72,7 +72,7 @@ def main() -> None:
     mini = []
     for text in ANSWERS:
         with tempfile.NamedTemporaryFile(suffix=".wav") as f:
-            a.mac.kokoro.wav(text, f.name) if a.mac.kokoro else a.mac._piper_wav(text, f.name)
+            a.mac.voices[0].wav(text, f.name)
             mini.append(load(f.name))
     false = [(t, hit) for t, m in zip(ANSWERS, mini) if (hit := run(v, m)[0])]
     print(f"Mini's own voice taken as a cut-in: {len(false)}/{len(mini)}")
@@ -95,8 +95,8 @@ def main() -> None:
                     waits.append(t - (at + len(you)) / RATE)
         print(f"cut-ins heard over Mini's voice (you at {level:.0%} of its loudness): {heard}/{total}, "
               f"median {np.median(waits) if waits else 0:.2f} s after you finished")
-    if a.mac.kokoro and a.mac.kokoro._worker:
-        a.mac.kokoro._worker.kill()
+    if getattr(a.mac.voices[0], "_worker", None):     # Kokoro's
+        a.mac.voices[0]._worker.kill()
 
 
 if __name__ == "__main__":

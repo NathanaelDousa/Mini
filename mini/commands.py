@@ -219,16 +219,19 @@ from pathlib import Path  # noqa: E402
 OPTIONAL = {"HELP": None, "PHRASES": [], "STARTS": [], "WORDS": {}, "AI": "", "ACTIONS": [],
             "parse": lambda t, guard=True: None, "handle": None, "ORDER": 50, "ai_ok": None,
             "FREE_TEXT": set(), "LOCAL_ONLY": set(), "SETTINGS": {}, "installed": lambda: True,
-            "tick": None, "prompt": None, "status": None, "health": None, "woken": None}
+            "tick": None, "prompt": None, "status": None, "health": None, "woken": None,
+            "voice": None, "VOICES": {}}
 SKILLS = [importlib.import_module(f"{__package__}.skills.{m.name}")
           for m in sorted(pkgutil.iter_modules([str(Path(__file__).with_name("skills"))]), key=lambda m: m.name)]
 for _s in SKILLS:
     for _k, _v in OPTIONAL.items():
         vars(_s).setdefault(_k, _v)
+    _s.NAME = _s.__name__.rsplit(".", 1)[1]                  # its folder: "news"
     _toml = Path(_s.__file__).with_name("module.toml")       # what the installer reads; {} for a one-file skill
     _s.MODULE = tomllib.loads(_toml.read_text()) if _s.__file__.endswith("__init__.py") and _toml.exists() else {}
+ALL = SKILLS                                         # installed or not: the installer offers them all
 SKILLS = sorted((s for s in SKILLS if s.installed()), key=lambda s: s.ORDER)   # not installed: as if it weren't there
-_names = {s.__name__.rsplit(".", 1)[1] for s in SKILLS}
+_names = {s.NAME for s in SKILLS}
 SKILLS = [s for s in SKILLS if set(s.MODULE.get("needs", [])) <= _names]     # weather needs maps
 CORE_PHRASES = list(FIXED_PHRASES)                   # the grammar gets skills' phrases only while they're on
 FIXED_PHRASES += [p for s in SKILLS for p in s.PHRASES]

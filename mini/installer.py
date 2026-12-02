@@ -1,6 +1,7 @@
 """The install-time feature checklist, from each skill's module.toml. ./install.sh runs it:
 
-  python -m mini.installer choose [--features news,maps]   ask for each feature (or take the list),
+  python -m mini.installer choose [--features news,maps] [--also kokoro] [--without piper]
+                                                           ask for each feature (or take the list),
                                                            save the choice to [features] in config.local.toml
   python -m mini.installer plan                            what the features that are on need, one per line:
                                                            "pip <package>" and "get <sha256> <to> <url> <label>"
@@ -14,9 +15,10 @@ from .main import ROOT, load_config
 
 
 def modules() -> dict[str, object]:
-    """{folder name: skill} for every skill with a switch of its own (the call pause is part of the wake word)."""
-    return {s.__name__.rsplit(".", 1)[1]: s for s in commands.SKILLS
-            if s.MODULE and s.FEATURE not in settings.CORE_FEATURES}
+    """{folder name: module} for every module with a switch of its own, installed or not (the call pause is
+    part of the wake word). A voice with nothing to install isn't listed: it's picked in Settings."""
+    return {s.NAME: s for s in commands.ALL if s.MODULE and s.FEATURE not in settings.CORE_FEATURES
+            and (s.MODULE.get("pip") or s.MODULE.get("models") or not s.voice)}
 
 
 def line(name: str, s) -> str:
@@ -27,23 +29,27 @@ def line(name: str, s) -> str:
     return f"{m['label']}: {m['about']}" + (f" ({', '.join(extra)})" if extra else "")
 
 
-def choose(names: list[str] | None) -> dict[str, bool]:
-    """Which features are on: `names` as given (--features), else asked one by one. Saved to config.local.toml."""
+def choose(names: list[str] | None, also=(), without=()) -> dict[str, bool]:
+    """Which features are on: `names` as given (--features), else asked one by one. `also`/`without`:
+    on or off whatever else is chosen (./install.sh --kokoro, --no-piper). Saved to config.local.toml."""
     mods, features = modules(), load_config().get("features", {})
-    if names is not None:
-        unknown = set(names) - set(mods)
-        if unknown:
-            sys.exit(f"Unknown feature: {', '.join(sorted(unknown))}. Choose from: {', '.join(mods)}")
-        on = {n: n in names for n in mods}
+    unknown = (set(names or []) | set(also) | set(without)) - set(mods)
+    if unknown:
+        sys.exit(f"Unknown feature: {', '.join(sorted(unknown))}. Choose from: {', '.join(mods)}")
+    was = {n: features.get(s.FEATURE, s.MODULE.get("default", True)) for n, s in mods.items()}
+    was |= {n: True for n in also} | {n: False for n in without}
+    if names is not None:                        # a voice not named stays as it was (Piper stays on)
+        on = {n: n in names or (was[n] and bool(s.voice)) for n, s in mods.items()}
     elif not sys.stdin.isatty():                 # a script: keep what's set
-        return {}
+        if not (also or without):
+            return {}
+        on = was
     else:
         print("Which features do you want? Press Enter to keep the answer in brackets.")
         on = {}
         for n, s in mods.items():
-            was = features.get(s.FEATURE, s.MODULE.get("default", True))
-            answer = input(f"  {line(n, s)} [{'Y/n' if was else 'y/N'}] ").strip().lower()
-            on[n] = answer.startswith("y") if answer else was
+            answer = input(f"  {line(n, s)} [{'Y/n' if was[n] else 'y/N'}] ").strip().lower()
+            on[n] = answer.startswith("y") if answer else was[n]
     for n, s in mods.items():                    # weather without maps can't find your home
         missing = [d for d in s.MODULE.get("needs", []) if not on.get(d, True)]
         if on[n] and missing:
@@ -60,7 +66,7 @@ def plan() -> list[str]:
     features = load_config().get("features", {})
     out = []
     for s in modules().values():
-        if features.get(s.FEATURE, True):
+        if features.get(s.FEATURE, s.MODULE.get("default", True)):
             out += [f"pip {p}" for p in s.MODULE.get("pip", [])]
             out += [f"get {d['sha256']} {d['to']} {d['url']} {s.MODULE['label']} {d.get('size', '')}".rstrip()
                     for d in s.MODULE.get("models", [])]
@@ -70,8 +76,9 @@ def plan() -> list[str]:
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["choose"]:
-        given = next((a.split("=", 1)[1] for a in args if a.startswith("--features=")), None)
-        choose([n.strip() for n in given.split(",") if n.strip()] if given is not None else None)
+        flag = lambda name: next((a.split("=", 1)[1] for a in args if a.startswith(f"--{name}=")), None)
+        names = lambda given: [n.strip() for n in (given or "").split(",") if n.strip()]
+        choose(names(flag("features")) if flag("features") is not None else None, names(flag("also")), names(flag("without")))
     elif args[:1] == ["plan"]:
         print("\n".join(plan()))
     else:

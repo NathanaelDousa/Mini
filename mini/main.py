@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import collections
-import importlib.util
 import json
 import os
 import queue
@@ -33,7 +32,7 @@ from .actions import IS_MAC, Mac
 from .apps import AppIndex
 from .clap import ClapDetector
 from .commands import HELP, OPEN_ENDED, Intent, normalize, parse
-from . import ai, kokoro, menus, server, settings, skills
+from . import ai, menus, server, settings, skills
 from .voice import BLOCK, RATE, Voice
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -78,7 +77,7 @@ class Assistant:
         self.cfg = cfg
         a = cfg["assistant"]
         dry = dry_run or not IS_MAC
-        self.mac = Mac(a["voice"], dry, a.get("rate", 0), self.piper_model(), None if dry else self.kokoro_voice())
+        self.mac = Mac(a["voice"], dry, a.get("rate", 0), [] if dry else self.voices())
         self.apps = AppIndex.from_system(cfg.get("aliases", {}))
         self.commands = cfg.get("commands", {})
         self.corrections = {normalize(k): v for k, v in cfg.get("corrections", {}).items()}
@@ -140,34 +139,18 @@ class Assistant:
                      "threshold": cfg["clap"]["threshold"], "wake_phrase": self.wake_phrase,
                      "min_conf": cfg.get("wake", {}).get("min_confidence", 0.9)}
 
-    def piper_model(self) -> Path | None:
-        """tts = "piper" or "auto" (Piper if it was installed with ./install.sh --piper, else `say`)."""
-        a = self.cfg["assistant"]
-        model = ROOT / a.get("piper_voice", "models/piper/en_US-lessac-medium.onnx")
-        tts = a.get("tts", "auto")
-        # find_spec checks Piper is installed without importing it: an import would load its
-        # ONNX runtime into memory for good, and the point is to hold nothing between sentences.
-        ok = model.exists() and importlib.util.find_spec("piper") is not None
-        if tts == "piper" and not ok:
-            print("Piper isn't installed. Run ./install.sh to add it. Using the macOS voice.")
-        return model if tts in ("piper", "auto", "kokoro") and ok else None   # also Kokoro's backup
+    def voices(self) -> list:
+        """The voices of [assistant] tts, best first (Kokoro, then Piper as its backup), from the
+        voice modules that are installed. The macOS voice is always the last backup (actions.Mac)."""
+        out = [v for s in skills.SKILLS if s.voice and (v := s.voice(self))]
+        tts = self.cfg["assistant"].get("tts", "auto")
+        if tts != "auto" and tts not in (s.NAME for s in skills.SKILLS if s.voice):
+            print(f"The {tts} voice isn't installed. Run ./install.sh to add it. Using {self.voice_name(out)}.")
+        return out
 
-    def kokoro_voice(self, name: str = "") -> kokoro.KokoroVoice | None:
-        """tts = "kokoro": the realistic voice, if installed (./install.sh --kokoro); else Piper."""
-        a = self.cfg["assistant"]
-        if a.get("tts") != "kokoro" and not name:
-            return None
-        if not kokoro.installed(ROOT / "models/kokoro"):
-            print("Kokoro isn't installed. Run ./install.sh --kokoro to add it. Using Piper.")
-            return None
-        rate = a.get("rate", 0)
-        return kokoro.KokoroVoice(ROOT / "models/kokoro", name or a.get("kokoro_voice", "af_heart"),
-                                  rate / 175 if rate else 1.0)
-
-    def voice_name(self) -> str:
-        if self.mac.kokoro:
-            return f"Kokoro, {kokoro.VOICES.get(self.mac.kokoro.voice, self.mac.kokoro.voice).split(' (')[0]}"
-        return "Piper" if self.mac.piper_model else f"macOS {self.cfg['assistant']['voice']}"
+    def voice_name(self, voices: list | None = None) -> str:
+        voices = self.mac.voices if voices is None else voices
+        return voices[0].label if voices else f"macOS {self.cfg['assistant']['voice']}"
 
     def on(self, feature: str | None) -> bool:
         return feature is None or self.cfg.get("features", {}).get(feature, True)
@@ -290,8 +273,7 @@ class Assistant:
             # For Ollama: is it running (no key needed).
             "keys": {p: ai.ollama_running() if p == "ollama" else bool(ai.api_key(p)) for p in settings.PROVIDERS},
             "options": {"apps": self.apps.apps, "shortcuts": self.shortcuts, "mics": mics(),
-                        "piper": self.piper_model() is not None or (ROOT / "models/piper").exists(),
-                        "kokoro": kokoro.installed(ROOT / "models/kokoro"), "kokoro_voices": kokoro.VOICES},
+                        "voices": {s.NAME: s.VOICES for s in skills.SKILLS if s.voice}},   # installed: {name: its choices}
         }
 
     def modules(self) -> list[dict]:
@@ -316,19 +298,13 @@ class Assistant:
 
     def preview(self, tts: str, voice: str) -> None:
         """A sample line in another voice, for the panel's "Listen" button."""
-        if tts not in ("piper", "kokoro") or (tts == "kokoro" and voice not in kokoro.VOICES):
-            raise ValueError("unknown voice")
+        s = next((s for s in skills.SKILLS if s.voice and s.NAME == tts), None)
+        engine = s and s.voice(self, voice)
+        if not engine:
+            raise ValueError("that voice isn't installed")
         a = self.cfg["assistant"]
-        piper = ROOT / a.get("piper_voice", "models/piper/en_US-lessac-medium.onnx") if tts == "piper" else None
-        if piper and not piper.exists():
-            raise ValueError("Piper isn't installed")
-        voice_k = self.kokoro_voice(voice) if tts == "kokoro" else None
-        if tts == "kokoro" and not voice_k:
-            raise ValueError("Kokoro isn't installed")
-        if voice_k:
-            voice_k.keep = 5                       # a sample: its ~280 MB worker quits right after
         with self.speak_lock:
-            Mac(a["voice"], self.mac.dry_run, a.get("rate", 0), piper, voice_k).say(f"Hi, I'm {a['name']}. This is how I sound.")
+            Mac(a["voice"], self.mac.dry_run, a.get("rate", 0), [engine]).say(f"Hi, I'm {a['name']}. This is how I sound.")
 
     def save_settings(self, body: dict) -> None:
         """Check, save to config.local.toml, then restart so every change takes effect."""
@@ -1197,8 +1173,8 @@ class Assistant:
                 return self.handle_and_follow_up(text)
             print("  (not a command after the wake phrase: probably just talk, ignored)")
             return
-        if self.mac.kokoro:          # load the voice while you say the command
-            self.mac.kokoro.warm()
+        if self.mac.voices:          # load the voice while you say the command
+            self.mac.voices[0].warm()
         if not said_more:
             with self.speak_lock:
                 self.mac.say_quick(random.choice(self.replies()))
@@ -1218,8 +1194,8 @@ class Assistant:
         """While the shortcut is held, record; on release, it's one command (no wake word)."""
         print("🎙  push to talk")
         self.live["state"] = "listening"
-        if self.mac.kokoro:
-            self.mac.kokoro.warm()
+        if self.mac.voices:
+            self.mac.voices[0].warm()
         end = time.time() + PTT_MAX_SECONDS          # a release that never arrived: stop anyway
         while self.ptt.is_set() and time.time() < end:
             try:

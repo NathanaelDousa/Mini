@@ -107,3 +107,8 @@ def bluetooth_output() -> bool:
     except OSError:                                        # not a Mac, or no output device
         return False
     return transport.to_bytes(4, "big") in (b"blue", b"blea")
+
+
+def lead_in() -> float:
+    """Seconds of silence before the first word, on Bluetooth: headphones wake up on it, not on the speech."""
+    return 0.3 if bluetooth_output() else 0

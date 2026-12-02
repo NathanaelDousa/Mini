@@ -27,7 +27,7 @@ An inline SVG data URI in `mini/panel.html` (`<link rel="icon">`), drawn from th
 - **1d Better free-speech recognizer** for questions: compare a larger Vosk model
   (`vosk-model-en-us-0.22-lgraph`, ~128 MB) and Whisper (tiny.en / base.en via whisper.cpp or
   mlx-whisper) on bench accuracy, latency and RAM. Loaded only when needed, in its own
-  process that quits when idle (like `mini/kokoro.py`). **Ask the user before any download.**
+  process that quits when idle (like `mini/skills/kokoro`). **Ask the user before any download.**
   The small Vosk model stays for the wake word and commands.
 - **1e Smarter matching**: example phrases per intent + fuzzy ranking as a fallback after
   `parse()` when it only guessed an app name (`fallback=True`) and no app matches. Bench

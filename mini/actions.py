@@ -7,11 +7,10 @@ import subprocess
 import sys
 import tempfile
 import threading
-import wave
 from pathlib import Path
 
 from . import helpers
-from .kokoro import lead_in
+from .helpers import lead_in
 
 IS_MAC = sys.platform == "darwin"
 
@@ -28,12 +27,11 @@ QUIT_APPS_JS = (f'function run(argv) {{ const want = new Set(argv.map(n => n.toL
 
 
 class Mac:
-    def __init__(self, voice: str = "Daniel", dry_run: bool = not IS_MAC, rate: int = 0,
-                 piper_model: str | Path | None = None, kokoro=None):
-        self.voice = voice           # the macOS voice: only a backup if Piper/Kokoro fail
+    def __init__(self, voice: str = "Daniel", dry_run: bool = not IS_MAC, rate: int = 0, voices=()):
+        self.voice = voice           # the macOS voice: only a backup if the voices below fail
         self.rate = rate             # words per minute, 0 = the voice's normal speed
-        self.piper_model = piper_model   # a Piper .onnx voice: light and natural
-        self.kokoro = kokoro         # a kokoro.KokoroVoice: the realistic (heavier) voice
+        # From the voice modules (mini/skills/kokoro, piper), best first: each has label, speak(), wav()
+        self.voices = list(voices)
         self.dry_run = dry_run
         self.hush = threading.Event()    # set: stop talking now (you cut in with "stop" or "hey mini")
         self.on_sound = lambda: None     # called as each sound starts playing (main.py times replies)
@@ -66,19 +64,17 @@ class Mac:
                 print(f"  🗣  {p}")
                 taken.append(p)
                 yield p
-        if self.kokoro and not self.dry_run:
+
+        def play(path):
+            taken.clear()                    # said: a voice failing after this only redoes the rest
+            self.afplay(path)
+        for v in [] if self.dry_run else self.voices:
             try:
-                return self.kokoro.speak(take(), self.afplay, self.hush)
+                return v.speak(take(), play, self.hush)
             except Exception as e:           # missing package, broken model...: still speak
-                print(f"  (Kokoro failed: {e}; using Piper)")
+                print(f"  ({v.label} failed: {e}; using the next voice)")
                 parts, taken[:] = iter([" ".join([*taken, *parts])]), []
         for p in take():
-            if self.piper_model and not self.dry_run:
-                try:
-                    self._piper_say(p)
-                    continue
-                except Exception as e:
-                    print(f"  (Piper failed: {e}; using the macOS voice)")
             cmd = ["say", "-v", self.voice, *(["-r", str(self.rate)] if self.rate else []), p]
             if self.dry_run:
                 self._run(*cmd)
@@ -101,40 +97,20 @@ class Mac:
                 p.wait()
                 return
 
-    def _piper_say(self, text: str) -> None:
-        with tempfile.NamedTemporaryFile(suffix=".wav") as f:
-            self._piper_wav(text, f.name)
-            self.afplay(f.name)
-
-    def _piper_wav(self, text: str, path: str) -> None:
-        # Loaded per sentence (~0.5 s) and released after, so it holds no RAM between commands.
-        from piper import PiperVoice, SynthesisConfig
-        voice = PiperVoice.load(str(self.piper_model))
-        speed = SynthesisConfig(length_scale=175 / self.rate if self.rate else 1.0)
-        with wave.open(path, "wb") as w:
-            voice.synthesize_wav(text, w, syn_config=speed)
-        with wave.open(path) as r:                   # a lead-in Bluetooth headphones can wake up on
-            params, frames = r.getparams(), r.readframes(r.getnframes())
-        with wave.open(path, "wb") as w:
-            w.setparams(params)
-            w.writeframes(bytes(int(params.framerate * lead_in()) * params.sampwidth * params.nchannels) + frames)
-
     def render(self, text: str) -> Path | None:
         """`text` as a sound file, made once: so a short reply plays at once instead of after
-        ~0.5 s of loading Piper. Files live in the temp folder (a few KB each)."""
+        ~0.5 s of loading the voice. Files live in the temp folder (a few KB each)."""
         if self.dry_run:
             return None
         # Named after what it says and how, so a restart reuses it.
-        how = (text, self.voice, self.rate, str(self.piper_model), self.kokoro and (self.kokoro.voice, self.kokoro.speed), lead_in())
+        how = (text, self.voice, self.rate, self.voices[:1], lead_in())
         name = hashlib.sha1(repr(how).encode()).hexdigest()[:16]
-        path = Path(tempfile.gettempdir()) / f"mini-{name}.{'wav' if self.piper_model or self.kokoro else 'aiff'}"
+        path = Path(tempfile.gettempdir()) / f"mini-{name}.{'wav' if self.voices else 'aiff'}"
         if path.exists():
             return path
         try:
-            if self.kokoro:
-                self.kokoro.wav(text, path)
-            elif self.piper_model:
-                self._piper_wav(text, str(path))
+            if self.voices:
+                self.voices[0].wav(text, path)
             else:
                 self._run("say", "-v", self.voice, *(["-r", str(self.rate)] if self.rate else []), "-o", str(path), text)
         except Exception as e:

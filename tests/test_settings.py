@@ -3,7 +3,8 @@ from common import *  # noqa: F401,F403
 
 # ── voices ──
 from mini.actions import Mac
-m = Mac("Daniel", dry_run=False, rate=160, piper_model="/nonexistent/voice.onnx")
+from mini.skills.piper import PiperVoice
+m = Mac("Daniel", dry_run=False, rate=160, voices=[PiperVoice(Path("/nonexistent/voice.onnx"), 160)])
 said = []
 m._stoppable = lambda cmd: said.append(tuple(cmd))
 m.say("hi")

@@ -101,8 +101,6 @@ for bad in [{"replies": []}, {"replies": "Yes?"}, {"replies": ["x" * 81]}, {"kok
         check(f"settings refuse {bad}", "accepted", "refused")
     except ValueError:
         check(f"settings refuse {str(bad)[:40]}", "refused", "refused")
-check("settings: a Kokoro voice", settings.check({"assistant": {"tts": "kokoro", "kokoro_voice": "bm_george"}}),
-      {"assistant": {"tts": "kokoro", "kokoro_voice": "bm_george"}})
 ok = {"wake": {"min_confidence": 0.97}, "clap": {"threshold": 0.2}, "quiet": {"from": "23:00", "to": "8:00"},
       "listen": {"cut_in": False, "push_to_talk": "Control+Option+Space", "answer_seconds": 15},
       "ai": {"answer_length": "short"}}
@@ -151,25 +149,6 @@ with tempfile.TemporaryDirectory() as d:
     q.background_tick()
     check("reminders: the other rings next, then is gone", (rang, remskill.store.items), (["first", "second"], []))
 
-# Kokoro failing falls back to Piper, then the macOS voice: it always says something.
-class Broken:
-    voice, speed = "af_heart", 1.0
-    def speak(self, *args): raise RuntimeError("model gone")
-spoken = []
-km = Mac("Daniel", dry_run=False, kokoro=Broken())
-km._stoppable = lambda cmd: spoken.append(tuple(cmd))
-km.say("hello")
-check("voice: Kokoro broken -> still speaks (backup)", spoken[0][:3], ("say", "-v", "Daniel"))
-from mini import kokoro
-KDIR = Path(__file__).resolve().parent.parent / "models/kokoro"
-if kokoro.installed(KDIR):                              # the realistic voice runs in its own process
-    import os as _os, tempfile as _tf, time
-    kv = kokoro.KokoroVoice(KDIR, keep_seconds=2)
-    wav_out = Path(_tf.mkdtemp()) / "k.wav"
-    kv.wav("Yes?", wav_out)
-    check("kokoro: makes speech in a worker process", wav_out.stat().st_size > 1000 and kv._worker.pid != _os.getpid(), True)
-    time.sleep(3)
-    check("kokoro: the worker quits when idle (all its memory back)", kv._worker.poll() is not None, True)
 # ── bug-hunt fixes ──
 toml_text = settings.dumps({"assistant": {"name": "Mi\tni", "greeting": "line\u0001 \"quoted\" back\\slash"}})
 check("settings: tabs and control characters still give valid TOML",
