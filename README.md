@@ -4,7 +4,16 @@
 
 **An offline-first voice and clap assistant for macOS.** Say “Hey Mini, edit mode” to open your editing apps, ask for a reminder while you work, or clap twice to wake your display. Mini recognizes speech on your Mac and runs everyday commands without an account or a cloud AI service.
 
-[Quickstart](#quickstart) · [Demo](#demo) · [Voice commands](#voice-commands) · [Configuration](#configuration) · [Automation](#automation) · [Contributing](#contributing)
+[What's new](#whats-new) · [Quickstart](#quickstart) · [Demo](#demo) · [Voice commands](#voice-commands) · [Configuration](#configuration) · [Automation](#automation) · [Contributing](#contributing)
+
+## What's new
+
+- **News you can talk about:** “Hey Mini, what's the latest news”, then “tell me more about the second one”. It uses RSS feeds you pick.
+- **Memory you control:** “remember that I like short answers”. Mini uses it in its answers, and you can see and edit it in **Settings → Memory**.
+- **Conversations without repeating yourself:** ask a follow-up question after an answer with no wake word, say “close it” for the app you just used, and interrupt Mini with “stop”.
+- **Make it yours:** wake-word and clap sensitivity, quiet hours, answer length, and a push-to-talk shortcut, all in **Settings**.
+
+See the [changelog](CHANGELOG.md) for everything.
 
 ## Quickstart
 
