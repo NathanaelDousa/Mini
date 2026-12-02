@@ -479,7 +479,10 @@ class Assistant:
             self.say(self.cfg["assistant"]["not_understood"])
         elif intent.action == "yes":
             if confirm and time.time() - confirm[1] < 30:
+                self.last_answer = None
                 confirm[0]()
+            elif self.last_answer and time.time() - self.last_answer[2] < 30:   # "…if you'd like." "yes please"
+                self.ask_ai(text)
             else:                                  # a "yeah" in the room, nothing was asked: say nothing
                 print("  (yes, but nothing to confirm)")
         elif intent.action == "menu":
@@ -632,7 +635,7 @@ class Assistant:
         self.mac.run_shortcut(found)
 
     def ask_yes(self, action, question: str) -> None:
-        self.pending_confirm = (action, time.time())
+        self.pending_confirm, self.last_answer = (action, time.time()), None   # "yes" is for this now
         self.say(f"{question} Say yes to confirm.")
 
     def menu(self, spoken: str, from_ai: bool = False, quiet: bool = False, cutoff: float = 80,

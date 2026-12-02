@@ -468,6 +468,12 @@ calls.clear()
 a.handle_and_follow_up("what is a gimbal")
 check("follow-up: after an AI answer a question goes to the AI too, with the answer as context",
       (asked_how, len(calls), "you answered" in calls[-1][1]), ([False, False], 2, True))
+heard = iter(["yes please", ""])
+calls.clear()
+ai.ask = fake_ask({"command": "", "answer": "I can open the News app if you'd like."})
+a.handle_and_follow_up("what's the latest news")
+check("follow-up: 'yes please' to an AI offer goes back to the AI, with its offer",
+      (len(calls), "News app" in calls[-1][1]), (2, True))
 ai.ask = lambda c, s, t, **kw: None
 a.handle("let's talk"); said.clear()
 a.handle("why is the sky blue")
