@@ -27,7 +27,8 @@ def _nicknames(name: str, m) -> list[str]:
     return [] if len(m.KNOWN) < 2 else [w for model in m.KNOWN for w in re.findall(r"[a-z]{2,}", model) if w not in " ".join(_NAMES[name])]
 
 
-PHRASES = ["which ai are you using", "what ai are you using", "which model are you using", "what model are you using",
+# Only "which ...": "what ai model are you" is a question for the AI itself (the speech bench).
+PHRASES = ["which ai are you using", "which model are you using",
            *(f"{v} {the} {how} model" for v in ("use", "switch to") for the in ("the", "a") for how in ("faster", "smarter")),
            *(f"{v} {said}{' ' + nick if nick else ''}" for m in _PROVIDERS for name in [m.__name__.rsplit(".", 1)[1]]
              for said in _NAMES[name][1:] for nick in ["", *_nicknames(name, m)] for v in ("use", "switch to"))]
