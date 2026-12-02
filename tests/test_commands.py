@@ -80,12 +80,14 @@ check("settings: feature labels come from Mini", b.settings()["labels"]["weather
 
 # ── skills: each file's phrases and examples land on that skill, and it has everything it needs ──
 from mini import skills, settings
+from mini.commands import HELP
 for s in (s for s in skills.SKILLS if s.ACTIONS):          # welcome has no commands, only woken()
     name = s.__name__.rsplit(".", 1)[1]
     check(f"skill {name}: phrases and examples parse to it",
-          [p for p in s.PHRASES + s.HELP[3] if parse(p, b.phrases).action not in s.ACTIONS], [])
-    check(f"skill {name}: has a switch, help, AI line and handler",
-          (s.FEATURE in settings.FEATURES, len(s.HELP), bool(s.AI), callable(s.handle)), (True, 4, True, True))
+          [p for p in s.PHRASES + (s.HELP[3] if s.HELP else []) if parse(p, b.phrases).action not in s.ACTIONS], [])
+    check(f"skill {name}: has a switch, help, AI line (unless the AI may not run it) and handler",   # aimodel: the AI's help
+          (s.FEATURE in settings.FEATURES, len(s.HELP or HELP[s.FEATURE]), bool(s.AI) or s.LOCAL_ONLY >= set(s.ACTIONS),
+           callable(s.handle)), (True, 4, True, True))
 said.clear()
 b.handle("what's the time")
 check("skill handler runs through handle()", said[-1].startswith("It is "), True)

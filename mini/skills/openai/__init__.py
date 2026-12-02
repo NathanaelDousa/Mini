@@ -5,7 +5,7 @@ from ... import ai
 
 FEATURE = "openai"
 KEY = "OPENAI_API_KEY"
-SPOKEN = ["chat gpt", "open ai"]
+SPOKEN = ["open ai"]                       # the speech model doesn't know "chatgpt" or "gpt"
 URL = "https://api.openai.com/v1"
 KNOWN = ["gpt-4o-mini"]
 SETTINGS = {"ai": {"openai": {"model": str}}}

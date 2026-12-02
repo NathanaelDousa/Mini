@@ -80,7 +80,7 @@ HELP = {
               ["save", "click export media", "zoom in"]),
     "shortcuts": ("Shortcuts", "Run your Apple Shortcuts by name", "run your Apple Shortcuts", ["run shortcut add artwork"]),
     "ai": ("AI", "Questions and conversation", "answer questions and talk",
-           ["ask how many frames is three seconds", "let's talk"]),
+           ["ask how many frames is three seconds", "let's talk", "use deepseek pro", "which ai are you using"]),
 }
 
 
