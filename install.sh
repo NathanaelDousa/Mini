@@ -5,6 +5,12 @@
 # With --features (or --yes, or from a script) it asks nothing, downloads included.
 set -e
 cd "$(dirname "$0")"
+CODE="$PWD"
+# A Homebrew install keeps the venv, models and settings out of the code folder (brew upgrade replaces it).
+[ -f .homebrew ] && export MINI_DATA="${MINI_DATA:-$HOME/Library/Application Support/Mini}"
+if [ -n "$MINI_DATA" ]; then                 # the venv and models go there; the code stays here
+  mkdir -p "$MINI_DATA" && cd "$MINI_DATA" && export PYTHONPATH="$CODE"
+fi
 
 # Download $1 to $2. -f: a 404 or server error fails (instead of saving the error page as the model),
 # and the file only gets its real name once it's complete (and its checksum, $3, matches if given),
@@ -62,7 +68,7 @@ fi
 echo "▶ Creating virtual environment..."
 python3 -m venv .venv
 ./.venv/bin/pip install --upgrade pip -q
-./.venv/bin/pip install -r requirements.txt -q
+./.venv/bin/pip install -r "$CODE/requirements.txt" -q
 
 MODEL=vosk-model-small-en-us-0.15
 if [ ! -d "models/$MODEL" ]; then
@@ -79,6 +85,7 @@ fi
 # (ChatGPT, DeepSeek and Ollama need nothing extra), --no-piper leaves out Piper (then Mini uses the macOS voice).
 ALSO=""; WITHOUT=""
 [[ " $* " == *" --kokoro "* ]] && ALSO="kokoro"
+[ -f models/kokoro/voices-v1.0.bin ] && ALSO="kokoro"     # already here (mini-setup --from): still needs its package
 [[ " $* " == *" --claude "* ]] && ALSO="${ALSO:+$ALSO,}claude"
 [[ " $* " == *" --no-piper "* ]] && WITHOUT="piper"
 ./.venv/bin/python -m mini.installer choose $FEATURES --also="$ALSO" --without="$WITHOUT"
@@ -91,10 +98,10 @@ while read -r kind a b c d; do
   fi
 done < <(./.venv/bin/python -m mini.installer plan)
 
-chmod +x run.sh autostart.sh ui/build.sh
+chmod +x "$CODE/run.sh" "$CODE/autostart.sh" "$CODE/ui/build.sh"
 if [ "$UI" = yes ]; then
   echo "▶ Building the menu bar app..."
-  ./ui/build.sh || echo "  Couldn't build it (needs: xcode-select --install). Try again later with ./ui/build.sh"
+  "$CODE/ui/build.sh" || echo "  Couldn't build it (needs: xcode-select --install). Try again later with ./ui/build.sh"
 fi
 
 echo

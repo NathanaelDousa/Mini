@@ -35,7 +35,7 @@ from .commands import HELP, OPEN_ENDED, Intent, normalize, parse
 from . import ai, menus, server, settings, skills
 from .voice import BLOCK, RATE, Voice
 
-ROOT = Path(__file__).resolve().parent.parent
+from .paths import DATA, ROOT   # code; your settings, state and models
 
 # Which [features] switch each built-in intent belongs to. Anything not listed is always on.
 FEATURE = {"open": "apps", "close": "apps", "goodnight": "goodnight", "ask": "ai",
@@ -64,7 +64,7 @@ def load_config() -> dict:
     """config.toml, with your own config.local.toml (not in git) on top of it."""
     with open(ROOT / "config.toml", "rb") as f:
         cfg = tomllib.load(f)
-    local = ROOT / "config.local.toml"
+    local = DATA / "config.local.toml"
     if local.exists():
         with open(local, "rb") as f:
             settings.merge(cfg, tomllib.load(f))
@@ -101,7 +101,7 @@ class Assistant:
         self.recent = collections.deque(maxlen=12)   # what was heard and said, for the UIs
         # Small things worth keeping across restarts (saving settings restarts Mini):
         # today's activity chart and the day the disk warning was given.
-        self.state_path = ROOT / "state.json"
+        self.state_path = DATA / "state.json"
         try:
             self.state = json.loads(self.state_path.read_text())
         except (OSError, ValueError):
@@ -315,7 +315,7 @@ class Assistant:
             changes["commands"] = settings.check_commands(body["commands"], self.commands,
                                                          lambda name: self.apps.resolve(name) is not None,
                                                          lambda name: name in self.shortcuts)
-        settings.save_local(ROOT / "config.local.toml", changes)
+        settings.save_local(DATA / "config.local.toml", changes)
         print("⚙️  settings saved, restarting…")
         self.restart()
 
@@ -340,7 +340,7 @@ class Assistant:
             fixes[heard] = meant
         else:
             fixes.pop(heard, None)
-        settings.save_local(ROOT / "config.local.toml", {"corrections": fixes})
+        settings.save_local(DATA / "config.local.toml", {"corrections": fixes})
         self.corrections = fixes
         return fixes
 
@@ -924,7 +924,7 @@ class Assistant:
         self.mic_name = sd.query_devices(self.mic(), "input")["name"]
         if use_wake or "listen" in actions.values():   # the speech model only loads if needed
             listen = self.cfg["listen"]
-            self.voice = Voice(ROOT / listen["model_path"], self.wake_phrase, listen["max_seconds"], q,
+            self.voice = Voice(DATA / listen["model_path"], self.wake_phrase, listen["max_seconds"], q,
                                self.apps.spoken_names(), self.phrases, listen.get("use_grammar", True),
                                use_wake, [p for s in self.skills_on("PHRASES") for p in s.PHRASES]
                                + [p for s in self.skills_on("grammar") for p in s.grammar(self)])   # your shortcuts

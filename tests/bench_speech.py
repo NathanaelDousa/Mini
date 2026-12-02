@@ -29,7 +29,7 @@ from rapidfuzz import fuzz
 from rapidfuzz.distance import Levenshtein
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from mini.main import ROOT, Assistant, load_config
+from mini.main import DATA, Assistant, load_config
 from mini.commands import normalize, parse
 from mini.voice import BLOCK, Voice
 from mini import menus
@@ -121,7 +121,7 @@ class Bench:
         a = self.a = Assistant(cfg, dry_run=True)
         a.q = FastQueue()
         listen = cfg["listen"]
-        a.voice = Voice(ROOT / listen["model_path"], a.wake_phrase, listen["max_seconds"], a.q,
+        a.voice = Voice(DATA / listen["model_path"], a.wake_phrase, listen["max_seconds"], a.q,
                         a.apps.spoken_names(), a.phrases, True, True, [p for s in a.skills_on("PHRASES") for p in s.PHRASES])
         a.voice.min_conf = cfg["wake"].get("min_confidence", 0.9)
         a.voice.apple = apple

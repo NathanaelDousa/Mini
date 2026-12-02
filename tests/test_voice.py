@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from mini.main import ROOT, Assistant, load_config
+from mini.main import DATA, Assistant, load_config
 
 # Tests must never write the real state.json (chart, recent activity, disk warning).
 _real_save_state = Assistant.save_state
@@ -34,7 +34,7 @@ MENUS = [["Photoshop", "Settings…", "Export..."], ["File", "Save"], ["File", "
 menus.front_menus = lambda max_age=5, ask=False: ("Photoshop", MENUS)
 
 cfg = load_config()
-if sys.platform != "darwin" or not (ROOT / cfg["listen"]["model_path"]).exists():
+if sys.platform != "darwin" or not (DATA / cfg["listen"]["model_path"]).exists():
     sys.exit("skipped: needs macOS and the speech model")
 
 TMP = Path(tempfile.mkdtemp())
@@ -154,7 +154,7 @@ check("normal talk does nothing",
 import queue as _queue
 from mini.voice import Voice
 q = _queue.Queue()
-v = Voice(ROOT / cfg["listen"]["model_path"], WAKE, 8, q, [], {}, use_grammar=False)
+v = Voice(DATA / cfg["listen"]["model_path"], WAKE, 8, q, [], {}, use_grammar=False)
 def free(*parts, **style):
     pcm = np.concatenate([*parts, silence(3)])
     blocks = [pcm[i:i + 512].reshape(-1, 1) for i in range(0, len(pcm), 512)]

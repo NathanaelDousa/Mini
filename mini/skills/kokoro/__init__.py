@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from ...helpers import ROOT, lead_in
+from ...paths import DATA
 
 # A few of its English voices (the best-rated first). a = American, b = British; f/m = female/male.
 VOICES = {"af_heart": "Heart (American, female)", "af_bella": "Bella (American, female)",
@@ -28,7 +29,7 @@ VOICES = {"af_heart": "Heart (American, female)", "af_bella": "Bella (American, 
           "am_fenrir": "Fenrir (American, male, deep)", "bf_emma": "Emma (British, female)",
           "bm_george": "George (British, male)", "bm_fable": "Fable (British, male)"}
 MODEL, VOICE_FILE = "kokoro-v1.0.int8.onnx", "voices-v1.0.bin"
-FOLDER = ROOT / "models/kokoro"
+FOLDER = DATA / "models/kokoro"
 FEATURE = "kokoro"
 SETTINGS = {"assistant": {"kokoro_voice": tuple(VOICES)}}
 
@@ -57,7 +58,7 @@ def sentences(text: str) -> list[str]:
 
 
 class KokoroVoice:
-    """Talks to a separate worker process (python -m mini.kokoro) that holds the model.
+    """Talks to a separate worker process (python -m mini.skills.kokoro) that holds the model.
     The worker quits `keep_seconds` after its last sentence, and macOS gets all of its memory
     back: inside Mini's own process the ~300 MB would stay claimed (measured)."""
 

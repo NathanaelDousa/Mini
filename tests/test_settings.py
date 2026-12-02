@@ -73,9 +73,9 @@ srv.shutdown()
 
 # ── activity survives a restart ──
 import mini.main as hm
-fresh_cfg, old_root = load_config(), hm.ROOT
+fresh_cfg, old_root = load_config(), hm.DATA
 with tempfile.TemporaryDirectory() as d:
-    hm.ROOT = Path(d)                                         # state.json and reminders go here
+    hm.DATA = Path(d)                                         # state.json and reminders go here
     try:
         Assistant.save_state = _real_save_state                 # this test needs the real file (in a temp dir)
         first = Assistant(fresh_cfg, dry_run=True)
@@ -89,7 +89,7 @@ with tempfile.TemporaryDirectory() as d:
         today, prev = later.days(datetime.now())
         check("after midnight: yesterday kept, today starts at 0", (sum(today), sum(prev)), (0, 2))
     finally:
-        hm.ROOT = old_root
+        hm.DATA = old_root
         Assistant.save_state = lambda self, **changes: self.state.update(changes)
 
 # ── fixing what Mini heard (panel) ──

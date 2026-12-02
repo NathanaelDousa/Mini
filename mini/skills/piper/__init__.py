@@ -7,7 +7,8 @@ import tempfile
 import wave
 from pathlib import Path
 
-from ...helpers import ROOT, lead_in
+from ...helpers import lead_in
+from ...paths import DATA
 
 FEATURE = "piper"
 
@@ -15,13 +16,13 @@ FEATURE = "piper"
 def installed() -> bool:
     # find_spec checks Piper is installed without importing it: an import would load its
     # ONNX runtime into memory for good, and the point is to hold nothing between sentences.
-    return any((ROOT / "models/piper").glob("*.onnx")) and importlib.util.find_spec("piper") is not None
+    return any((DATA / "models/piper").glob("*.onnx")) and importlib.util.find_spec("piper") is not None
 
 
 def voice(a, pick: str | None = None) -> PiperVoice | None:
     """[assistant] tts = "piper" or "auto", and the backup for "kokoro"."""
     c = a.cfg["assistant"]
-    model = ROOT / c.get("piper_voice", "models/piper/en_US-lessac-medium.onnx")
+    model = DATA / c.get("piper_voice", "models/piper/en_US-lessac-medium.onnx")
     if not model.exists() or (pick is None and c.get("tts", "auto") not in ("piper", "auto", "kokoro")):
         return None
     return PiperVoice(model, c.get("rate", 0))

@@ -11,7 +11,8 @@ from __future__ import annotations
 import sys
 
 from . import commands, settings
-from .main import ROOT, load_config
+from .main import load_config
+from .paths import DATA
 
 
 def modules() -> dict[str, object]:
@@ -56,7 +57,7 @@ def choose(names: list[str] | None, also=(), without=()) -> dict[str, bool]:
             print(f"  {s.MODULE['label']} is off too: it needs {', '.join(missing)}.")
             on[n] = False
     chosen = {mods[n].FEATURE: v for n, v in on.items()}
-    settings.save_local(ROOT / "config.local.toml", {"features": chosen})
+    settings.save_local(DATA / "config.local.toml", {"features": chosen})
     print("Features on: " + (", ".join(n for n, v in on.items() if v) or "none"))
     return chosen
 

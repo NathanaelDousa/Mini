@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ... import ai
 from ...commands import Intent
-from ...helpers import ROOT
+from ...paths import DATA
 
 FEATURE = "ai"                 # on with the AI (its HELP is Mini's own "ai" entry)
 ACTIONS = ["ai_model"]
@@ -95,7 +95,7 @@ def handle(a, intent: Intent) -> None:
         cfg.setdefault(provider, {})["model"] = model
         changes[provider] = {"model": model}
     from ... import settings              # not at load: settings needs every skill loaded first
-    settings.save_local(ROOT / "config.local.toml", {"ai": changes})
+    settings.save_local(DATA / "config.local.toml", {"ai": changes})
     model = cfg.get(provider, {}).get("model", "")
     why = "" if ai.ready(provider) else " There's no key for it yet: add one under Settings, AI." \
         if ai.providers()[provider].KEY else " It isn't running right now."

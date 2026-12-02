@@ -1,8 +1,11 @@
 #!/bin/bash
 cd "$(dirname "$0")"
+# A Homebrew install keeps the venv, models and settings out of the code folder (brew upgrade replaces it).
+[ -f .homebrew ] && export MINI_DATA="${MINI_DATA:-$HOME/Library/Application Support/Mini}"
 
 if [ "$1" = "--update" ]; then
   # Get the newest Mini: code, Python packages, the helpers that were built, Mini.app. Then restart.
+  [ -f .homebrew ] && { echo "Installed with Homebrew: brew upgrade mini, then mini-setup"; exit 1; }
   set -e
   git pull --ff-only
   ./.venv/bin/pip install -q -r requirements.txt
@@ -30,4 +33,4 @@ if [ "$1" = "--update" ]; then
 fi
 
 # -u: unbuffered, so mini.log shows output right away under autostart
-exec ./.venv/bin/python -u -m mini "$@"
+exec "${MINI_DATA:-.}/.venv/bin/python" -u -m mini "$@"
