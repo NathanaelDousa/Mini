@@ -16,7 +16,6 @@ import os
 import queue
 import random
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -34,7 +33,7 @@ from .actions import IS_MAC, Mac
 from .apps import AppIndex
 from .clap import ClapDetector
 from .commands import HELP, OPEN_ENDED, Intent, normalize, parse
-from . import ai, helpers, kokoro, menus, server, settings, skills
+from . import ai, kokoro, menus, server, settings, skills
 from .voice import BLOCK, RATE, Voice
 
 ROOT = Path(__file__).resolve().parent.parent
