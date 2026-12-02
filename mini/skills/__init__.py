@@ -1,6 +1,16 @@
-"""Skills: one file per feature, so a new one touches one place. See CONTRIBUTING.md, "Write a skill".
+"""Skills (modules): one folder per feature, so a new one touches one place, and leaving it out
+(or switching it off) leaves nothing behind. See CONTRIBUTING.md, "Write a skill".
 
-Every module in this folder is a skill (mini/commands.py loads them, by ORDER then name). One declares:
+  mini/skills/news/
+    module.toml      what the installer reads, no Python needed:
+                       name, label, about, default (on in a fresh install), online,
+                       pip = [packages], models = [{url, sha256, to}], helpers = [Swift helpers],
+                       permissions = [shown before install], needs = [other skills]
+    __init__.py      the code: the parts below
+    test_news.py     its checks (tests/test_all.py finds them)
+
+A plain file (mini/skills/x.py) works too, without module.toml. mini/commands.py loads them all, by
+ORDER then name; one whose module.toml needs a skill that isn't there isn't loaded. One declares:
   FEATURE   its [features] switch (on unless config turns it off)
   HELP      (label, switch text for the panel, what it does in a few spoken words, examples)
   PHRASES   sentences for the speech grammar (whole sentences are heard far better than words)
@@ -14,7 +24,6 @@ Optional (commands.OPTIONAL fills in what's left out). The functions only run wh
   STARTS      starts of sentences whose rest can be any words ("remember that")
   ORDER       skills are tried in this order (default 50); under 50: before Mini's own rules for
               help, undo, menus and shortcuts (reminders 10, maps 20, projects 30)
-  NEEDS       other skills it needs (weather: maps): without them it isn't loaded
   FREE_TEXT   its actions whose words can be anything: the audio is re-read without the grammar
   LOCAL_ONLY  its actions the AI may never run
   SETTINGS    {config group: rules} the panel may change, checked like settings.EDITABLE

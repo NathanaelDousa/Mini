@@ -9,7 +9,7 @@ from pathlib import Path
 
 from rapidfuzz import fuzz, process
 
-from ..commands import Intent
+from ...commands import Intent
 
 FEATURE = "memory"
 HELP = ("Memory", "Remembers what you tell it about you (sent along with AI questions)",
@@ -24,7 +24,7 @@ AI = "remember that <fact about the user>, what do you know about me, forget tha
 ACTIONS = ["remember", "recall", "forget"]
 FREE_TEXT = {"remember", "forget"}
 
-PATH = Path(__file__).resolve().parents[2] / "memory.json"
+PATH = Path(__file__).resolve().parents[3] / "memory.json"
 MAX_FACTS, MAX_CHARS = 50, 200
 _lock = threading.Lock()
 

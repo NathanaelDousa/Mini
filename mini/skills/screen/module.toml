@@ -1,0 +1,5 @@
+name = "screen"
+label = "Screen"
+about = "Sleep and lock"
+default = true
+online = false

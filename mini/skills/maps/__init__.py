@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import re
 
-from .. import helpers
-from ..commands import Intent
+from ... import helpers
+from ...commands import Intent
 
 FEATURE = "maps"
 HELP = ("Traffic & places", "Apple Maps: travel times, nearest shops", "check traffic",

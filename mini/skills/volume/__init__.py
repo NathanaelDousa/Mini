@@ -1,7 +1,7 @@
 """Volume: "volume up", "turn it down", "mute"."""
 import re
 
-from ..commands import Intent
+from ...commands import Intent
 
 FEATURE = "volume"
 HELP = ("Volume", "Up, down, mute", "change the volume", ["volume up", "turn it down", "mute"])

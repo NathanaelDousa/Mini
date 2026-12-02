@@ -6,7 +6,7 @@ import subprocess
 import time
 from datetime import datetime
 
-from ..commands import Intent
+from ...commands import Intent
 
 FEATURE = "disk"
 HELP = ("Disk space", "Warns when the disk gets full", "check disk space", ["how much space is left"])
@@ -77,6 +77,6 @@ def status(a) -> dict:
 
 
 def health(a) -> list:
-    from ..health import item
+    from ...health import item
     free, warn = free_gb(a), a.cfg.get("disk", {}).get("warn_gb", 20)
     return [item("Disk", free >= warn, f"{free:g} GB free", "Free up some space (exports and caches add up).")]

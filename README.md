@@ -176,7 +176,7 @@ The first suite runs without a microphone or macOS hardware. The voice suite use
 - [Voice recognition](mini/voice.py), [clap detection](mini/clap.py), and the [command parser](mini/commands.py) turn audio and text into actions.
 - [macOS actions](mini/actions.py) and [Swift helpers](ui/) handle apps, windows, menus, and Maps.
 - The [HTTP server](mini/server.py) serves the [web panel](mini/panel.html) and connects it to the assistant.
-- [Skills](mini/skills/) are one file per feature (weather, music, volume…). To add one, see [CONTRIBUTING.md](CONTRIBUTING.md#write-a-skill).
+- [Skills](mini/skills/) are one folder per feature (weather, music, reminders…), each with a `module.toml`. To add one, see [CONTRIBUTING.md](CONTRIBUTING.md#write-a-skill).
 
 ## License
 

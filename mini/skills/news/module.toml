@@ -1,0 +1,5 @@
+name = "news"
+label = "News"
+about = "Headlines from RSS feeds you pick (online, no key)"
+default = true
+online = true

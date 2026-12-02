@@ -1,0 +1,5 @@
+name = "memory"
+label = "Memory"
+about = "Remembers what you tell it about you (sent along with AI questions)"
+default = true
+online = false

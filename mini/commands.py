@@ -207,15 +207,16 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
     return Intent("open", t, fallback=True)
 
 
-# Every file in mini/skills/ is a skill, tried by ORDER, then name. They import Intent and only_words_of
-# from here, so they're loaded last.
+# Every folder (or file) in mini/skills/ is a skill, tried by ORDER, then name. They import Intent and
+# only_words_of from here, so they're loaded last.
 import importlib  # noqa: E402
 import pkgutil  # noqa: E402
+import tomllib  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 # What a skill may leave out (see mini/skills/__init__.py): these stand in for it.
 OPTIONAL = {"HELP": None, "PHRASES": [], "STARTS": [], "WORDS": {}, "AI": "", "ACTIONS": [],
-            "parse": lambda t, guard=True: None, "handle": None, "ORDER": 50, "NEEDS": [], "ai_ok": None,
+            "parse": lambda t, guard=True: None, "handle": None, "ORDER": 50, "ai_ok": None,
             "FREE_TEXT": set(), "LOCAL_ONLY": set(), "SETTINGS": {}, "installed": lambda: True,
             "tick": None, "prompt": None, "status": None, "health": None, "woken": None}
 SKILLS = [importlib.import_module(f"{__package__}.skills.{m.name}")
@@ -223,9 +224,11 @@ SKILLS = [importlib.import_module(f"{__package__}.skills.{m.name}")
 for _s in SKILLS:
     for _k, _v in OPTIONAL.items():
         vars(_s).setdefault(_k, _v)
+    _toml = Path(_s.__file__).with_name("module.toml")       # what the installer reads; {} for a one-file skill
+    _s.MODULE = tomllib.loads(_toml.read_text()) if _s.__file__.endswith("__init__.py") and _toml.exists() else {}
 SKILLS = sorted((s for s in SKILLS if s.installed()), key=lambda s: s.ORDER)   # not installed: as if it weren't there
 _names = {s.__name__.rsplit(".", 1)[1] for s in SKILLS}
-SKILLS = [s for s in SKILLS if set(s.NEEDS) <= _names]        # weather needs maps
+SKILLS = [s for s in SKILLS if set(s.MODULE.get("needs", [])) <= _names]     # weather needs maps
 FIXED_PHRASES += [p for s in SKILLS for p in s.PHRASES]
 OPEN_ENDED += tuple(start for s in SKILLS for start in s.STARTS)
 HELP.update({s.FEATURE: s.HELP for s in SKILLS if s.HELP})

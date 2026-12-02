@@ -1,0 +1,6 @@
+name = "calls"
+label = "Call pause"
+about = "The wake word rests while a call app uses the mic"
+default = true
+online = false
+helpers = ["calls"]

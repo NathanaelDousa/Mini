@@ -1,0 +1,5 @@
+name = "welcome"
+label = "Welcome"
+about = "Greeting when you come back"
+default = true
+online = false

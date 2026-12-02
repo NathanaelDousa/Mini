@@ -1,0 +1,5 @@
+name = "schedule"
+label = "Schedules"
+about = "Repeating announcements"
+default = true
+online = false

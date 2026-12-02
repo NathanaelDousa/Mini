@@ -4,7 +4,7 @@ up, so talk in a call can't wake Mini. Claps and reminders keep working. Part of
 import subprocess
 import time
 
-from .. import helpers
+from ... import helpers
 
 FEATURE = "wake"
 next_check = 0.0

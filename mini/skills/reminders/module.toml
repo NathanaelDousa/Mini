@@ -1,0 +1,5 @@
+name = "reminders"
+label = "Reminders"
+about = "Reminders and timers"
+default = true
+online = false

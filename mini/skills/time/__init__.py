@@ -2,7 +2,7 @@
 import re
 from datetime import datetime
 
-from ..commands import Intent, only_words_of
+from ...commands import Intent, only_words_of
 
 FEATURE = "time"
 HELP = ("Time", "“What time is it”", "tell the time", ["what time is it"])

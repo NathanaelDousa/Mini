@@ -1,0 +1,6 @@
+name = "weather"
+label = "Weather"
+about = "Open-Meteo, for your home (online, no key)"
+default = true
+online = true
+needs = ["maps"]

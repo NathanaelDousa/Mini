@@ -1,5 +1,8 @@
-"""Plain checks: reminders"""
-from common import *  # noqa: F401,F403
+"""The reminders skill: reading times, the store, the commands."""
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests"))
+from common import *  # noqa: E402,F401,F403
 
 # ── reminders ──
 now = datetime(2026, 11, 30, 14, 0)

@@ -16,16 +16,24 @@ To see how well Mini understands speech (not a pass/fail test, a measurement):
 
 ## Write a skill
 
-A skill is one file in `mini/skills/`: the sentences it understands, what it does, its switch in the
-panel and how the AI may use it. Mini finds every file in that folder by itself, so nothing else needs
-changing. This is `mini/skills/time.py`, a whole skill:
+A skill is one folder in `mini/skills/`: the sentences it understands, what it does, its switch in the
+panel and how the AI may use it. Mini finds every folder there by itself, so nothing else needs
+changing, and a skill that's left out (or switched off) adds nothing. A folder holds:
+
+- `module.toml`: what the installer reads (name, label, about, default, online; optional `pip`,
+  `models`, `helpers`, `permissions`, `needs`). See `mini/skills/__init__.py` for every field.
+- `__init__.py`: the code.
+- `test_<name>.py`: its checks (`tests/test_all.py` finds them).
+
+Optional parts (a timer tick, AI prompt context, settings, panel data, Health rows…) are listed in
+`mini/skills/__init__.py`. This is `mini/skills/time/__init__.py`, a whole skill:
 
 ```python
 """The time: "what time is it"."""
 import re
 from datetime import datetime
 
-from ..commands import Intent, only_words_of
+from ...commands import Intent, only_words_of
 
 FEATURE = "time"                       # its switch under [features] (on unless turned off)
 HELP = ("Time", "“What time is it”",   # label and switch text in the panel
@@ -57,10 +65,11 @@ Tips:
 - **parse()** should only claim sentences that are clearly yours. A single keyword ("time",
   "rain") also appears in questions ("what time is the meeting"); `only_words_of(t, key)` checks
   that every word belongs to your phrases or `WORDS`, so questions go to the AI instead.
-- Skills are tried in file-name order, after reminders, maps, projects, menus and shortcuts, and
-  before "open/close <app>". Two skills shouldn't claim the same sentence.
+- Skills are tried by `ORDER` (default 50), then name: after Mini's menus and shortcuts, and before
+  "open/close <app>". Reminders, maps and projects use a lower `ORDER` to go first. Two skills
+  shouldn't claim the same sentence.
 - Anything online or slow: say so in the switch text, and count requests with `a.count("name")`
   if they cost money or have limits.
-- Add a test file, `tests/test_<name>.py` (`from common import *`, `check(...)`, then `finish()`; `tests/test_all.py`
-  runs it by itself): your phrases parse to your intent, and `handle()` says
+- Add a test file next to it, `mini/skills/<name>/test_<name>.py` (copy the four header lines from another
+  skill's test, then `check(...)` and `finish()`; `tests/test_all.py` runs it by itself): your phrases parse to your intent, and `handle()` says
   the right thing (with `dry_run=True`, nothing on the Mac changes).

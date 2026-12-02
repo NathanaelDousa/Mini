@@ -1,0 +1,5 @@
+name = "volume"
+label = "Volume"
+about = "Up, down, mute"
+default = true
+online = false

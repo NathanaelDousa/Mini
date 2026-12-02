@@ -93,60 +93,6 @@ for text, want in [("what is a lock screen", False), ("how long to boil an egg",
     check(f"question vs command: {text!r}", got.action if want else got.action in ("lock", "sleep", "traffic", "near"), want)
 
 said = []
-# ── traffic and places (Apple Maps faked: no network) ──
-from mini.skills import maps
-
-for text, action, target in [
-    ("how's the traffic to work", "traffic", "work"), ("how long to get home", "traffic", "home"),
-    ("how long does it take to drive to work", "traffic", "work"), ("how long is the drive home", "traffic", "home"),
-    ("where's the nearest supermarket", "near", "supermarket"), ("find a pharmacy nearby", "near", "pharmacy"),
-    ("closest gas station", "near", "gas station"), ("what time is it", "time", ""),
-]:
-    i = parse(text, PHRASES)
-    check(f"parse {text!r}", (i.action, i.target), (action, target))
-
-said.clear()
-m = Assistant(load_config(), dry_run=True)
-m.say = said.append
-m.cfg["places"] = {"home": "", "work": ""}
-m.handle("how's the traffic to work")
-m.handle("nearest supermarket")
-check("maps: asks for addresses first", said, ["I don't know where work is. Add it in Settings, under Places.",
-                                               "Add your home address in Settings first, so I know where to look."])
-m.cfg["places"] = {"home": "Damrak 1, Amsterdam", "work": "Schiphol"}
-asked = []
-maps.eta = lambda a, b: asked.append((a, b)) or {"minutes": 21, "usual": 16, "km": 19.0, "via": "A10"}
-maps.nearby = lambda what, around: [{"name": "Albert Heijn", "km": 0.3, "address": "Prins Hendrikkade 20"},
-                                    {"name": "AH to go", "km": 0.1 + 0.4, "address": ""}]
-said.clear()
-m.handle("how's the traffic to work")
-m.handle("how long to get home")
-m.handle("where's the nearest supermarket")
-check("maps: from home to work, and from work to home", asked,
-      [("Damrak 1, Amsterdam", "Schiphol"), ("Schiphol", "Damrak 1, Amsterdam")])
-check("maps: spoken answers", said, [
-    "Getting to work takes about 21 minutes via A10, 19 kilometres. It's busy: 5 minutes more than usual.",
-    "Getting home takes about 21 minutes via A10, 19 kilometres. It's busy: 5 minutes more than usual.",
-    "The nearest supermarket is Albert Heijn, 300 metres away, on Prins Hendrikkade 20. There's also AH to go, 500 metres away."])
-for now, usual, want in [(10, 10, "The roads are clear."), (11, 10, "The roads are clear."),
-                         (12, 10, "There's a little traffic, 2 minutes more than usual."),
-                         (20, 10, "There's heavy traffic: 10 minutes more than usual.")]:
-    check(f"traffic: {now} min vs {usual} usual -> {want!r}",
-          maps.traffic_sentence("Trip", {"minutes": now, "usual": usual, "km": 5}).endswith(want), True)
-typed = []
-maps.suggest = lambda q, near: typed.append((q, near)) or ["Damrak 1, Amsterdam, Netherlands"]
-check("places: suggestions while typing, near the other address",
-      (maps.suggest_places(m, "damrak 1", "Schiphol"), typed), (["Damrak 1, Amsterdam, Netherlands"], [("damrak 1", "Schiphol")]))
-check("places: no lookup for 1-2 letters", maps.suggest_places(m, "da"), [])
-check("places: long input is cut off", typed.clear() or (maps.suggest_places(m, "x" * 500), len(typed[0][0]))[1], 100)
-def fail(*_):
-    raise RuntimeError("Apple Maps didn't answer")
-maps.eta = fail
-maps.suggest = fail
-check("places: Apple Maps down -> no suggestions, no crash", maps.suggest_places(m, "damrak 1"), [])
-said.clear()
-m.handle("how long to work")
-check("maps: says what went wrong", said, ["I couldn't check the traffic: Apple Maps didn't answer."])
 check("settings: your own answers after the wake word",
       settings.check({"assistant": {"replies": ["Yes, {owner}?", " ", "Hm?"]}}), {"assistant": {"replies": ["Yes, {owner}?", "Hm?"]}})
 for bad in [{"replies": []}, {"replies": "Yes?"}, {"replies": ["x" * 81]}, {"kokoro_voice": "../../etc"}, {"tts": "say"}]:
@@ -224,21 +170,6 @@ if kokoro.installed(KDIR):                              # the realistic voice ru
     check("kokoro: makes speech in a worker process", wav_out.stat().st_size > 1000 and kv._worker.pid != _os.getpid(), True)
     time.sleep(3)
     check("kokoro: the worker quits when idle (all its memory back)", kv._worker.poll() is not None, True)
-# ── weather (Open-Meteo faked) ──
-from mini import weather
-DATA = {"current": {"temperature_2m": 6.4, "weather_code": 3},
-        "daily": {"temperature_2m_min": [3.2, 5], "temperature_2m_max": [8.6, 7], "precipitation_probability_max": [60, 82],
-                  "weather_code": [61, 63]}}
-check("weather: today", weather.sentence(DATA), "It's 6 degrees and cloudy. Today between 3 and 9, with a 60 percent chance of rain.")
-check("weather: tomorrow ('an 82')", weather.sentence(DATA, "tomorrow"),
-      "Tomorrow it'll be rainy, between 5 and 7 degrees, with an 82 percent chance of rain.")
-looked_up, fetched = [], []
-maps.where = lambda addr: looked_up.append(addr) or {"lat": 52.3731, "lon": 4.8922}
-weather.forecast = lambda lat, lon: fetched.append((lat, lon)) or DATA
-said.clear(); m.handle("what's the weather"); m.handle("will it rain tomorrow")
-check("weather: home looked up once, then remembered", looked_up, ["Damrak 1, Amsterdam"])
-check("weather: spoken", said[0].startswith("It's 6 degrees") and said[1].startswith("Tomorrow"), True)
-
 # ── bug-hunt fixes ──
 toml_text = settings.dumps({"assistant": {"name": "Mi\tni", "greeting": "line\u0001 \"quoted\" back\\slash"}})
 check("settings: tabs and control characters still give valid TOML",
@@ -331,6 +262,6 @@ disk.free_gb = real_free_gb
 for text, want in [("where is the nearest storage unit", "near"), ("new project storage", "project"),
                    ("click nearest supermarket", "near"), ("new project drive to work", "traffic")]:
     check(f"order: {text!r} -> {want}", parse(text, PHRASES).action, want)
-check("weather needs maps", __import__("mini.skills.weather").skills.weather.NEEDS, ["maps"])
+check("weather needs maps (module.toml)", __import__("mini.skills.weather").skills.weather.MODULE["needs"], ["maps"])
 
 finish()

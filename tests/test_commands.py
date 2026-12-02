@@ -90,6 +90,13 @@ said.clear()
 b.handle("what's the time")
 check("skill handler runs through handle()", said[-1].startswith("It is "), True)
 
+# Every skill folder has a module.toml the installer can read, matching the code.
+for s in skills.SKILLS:
+    name, t = s.__name__.rsplit(".", 1)[1], s.MODULE
+    check(f"module {name}: module.toml", (t.get("name"), {"label", "about", "default", "online"} <= set(t),
+                                          [t["label"], t["about"]] if s.HELP else None),
+          (name, True, list(s.HELP[:2]) if s.HELP else None))
+
 # Optional parts: a skill without them gets the defaults; one with them is called while it's on.
 from mini import commands, health
 check("skills: optional parts filled in", all(hasattr(s, k) for s in skills.SKILLS for k in commands.OPTIONAL), True)

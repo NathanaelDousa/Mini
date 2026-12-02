@@ -1,0 +1,5 @@
+name = "projects"
+label = "Projects"
+about = "“New project …” folders"
+default = true
+online = false

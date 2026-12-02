@@ -1,7 +1,7 @@
 """Screen: "go to sleep" (screen off), "lock the screen"."""
 import re
 
-from ..commands import Intent
+from ...commands import Intent
 
 FEATURE = "screen"
 HELP = ("Screen", "Sleep and lock", "sleep or lock the screen", ["go to sleep", "lock the screen"])

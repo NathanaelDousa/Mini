@@ -1,0 +1,5 @@
+name = "disk"
+label = "Disk space"
+about = "Warns when the disk gets full"
+default = true
+online = false

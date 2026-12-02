@@ -1,0 +1,6 @@
+name = "maps"
+label = "Traffic & places"
+about = "Apple Maps: travel times, nearest shops"
+default = true
+online = true
+helpers = ["maps"]

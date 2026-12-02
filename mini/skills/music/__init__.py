@@ -1,7 +1,7 @@
 """Spotify: "next song", "pause the music", "what's playing"."""
 import re
 
-from ..commands import Intent
+from ...commands import Intent
 
 FEATURE = "spotify"
 HELP = ("Spotify", "Next song, pause, what's playing", "play and skip music", ["next song", "pause the music", "what's playing"])

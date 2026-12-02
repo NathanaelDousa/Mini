@@ -1,0 +1,6 @@
+name = "music"
+label = "Spotify"
+about = "Next song, pause, what's playing"
+default = true
+online = false
+permissions = ["Automation: Spotify"]

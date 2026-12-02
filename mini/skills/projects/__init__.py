@@ -6,7 +6,7 @@ import re
 import shutil
 from pathlib import Path
 
-from ..commands import Intent
+from ...commands import Intent
 
 FEATURE = "projects"
 HELP = ("Projects", "“New project …” folders", "make project folders", ["new project retro mac"])

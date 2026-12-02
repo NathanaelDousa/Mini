@@ -8,7 +8,7 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from ..commands import Intent
+from ...commands import Intent
 
 FEATURE = "news"
 HELP = ("News", "Headlines from RSS feeds you pick (online, no key)", "read the news",
