@@ -1242,7 +1242,7 @@
 
   // ── memory ──
   function renderMemory(facts) {
-    if (facts === null) { $("memList").innerHTML = '<span class="msg">Memory is off (Settings → Features).</span>'; return; }
+    if (facts == null) {           // null or missing: the memory skill is off $("memList").innerHTML = '<span class="msg">Memory is off (Settings → Features).</span>'; return; }
     if (document.activeElement?.closest("#memList")) return;    // don't move focus while you're in it
     $("memList").innerHTML = facts.length ? facts.map(f => `<span class="chip">${esc(f)}
       <button type="button" data-forget-fact="${esc(f)}" aria-label="Forget: ${esc(f)}">${icon("x")}</button></span>`).join("")

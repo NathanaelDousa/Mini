@@ -22,6 +22,7 @@ PHRASES = [f"{s} [unk]" for s in STARTS] + [
 WORDS = {}
 AI = "remember that <fact about the user>, what do you know about me, forget that <fact>"
 ACTIONS = ["remember", "recall", "forget"]
+FREE_TEXT = {"remember", "forget"}
 
 PATH = Path(__file__).resolve().parents[2] / "memory.json"
 MAX_FACTS, MAX_CHARS = 50, 200
@@ -81,11 +82,16 @@ def forget_all() -> None:
         _save([])
 
 
-def prompt() -> str:
+def prompt(a, text: str) -> str:
     """For the AI prompt: a few short lines, cheap on tokens."""
     items = facts()
     return ("\nThe user asked you to remember (their words): " + "; ".join(f'"{f["fact"]}"' for f in items) + "."
             if items else "")
+
+
+def status(a) -> dict:
+    """For the panel's Memory card."""
+    return {"memory": [f["fact"] for f in facts()]}
 
 
 # "my girlfriend is called sara" read back: "your girlfriend is called sara"

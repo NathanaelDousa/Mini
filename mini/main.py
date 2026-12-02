@@ -74,7 +74,9 @@ TALK_END = {"thanks", "thank you", "thanks mini", "thank you mini", "stop", "tha
 AI_COMMANDS = ", ".join(["go to sleep, lock, what are my reminders, clear my reminders, save, undo, new tab",
                          *(s.AI for s in skills.SKILLS)])
 # Commands whose text can be any words, so the audio is re-read without the command vocabulary.
-FREE_TEXT = {"remind", "project", "ask", "near", "menu", "shortcut", "remember", "forget"}
+FREE_TEXT = {"remind", "project", "ask", "near", "menu", "shortcut", *(a for s in skills.SKILLS for a in s.FREE_TEXT)}
+# Never run by the AI, and never sent to it first (AI mode "always").
+LOCAL_ONLY = {"goodnight", "cancel", *(a for s in skills.SKILLS for a in s.LOCAL_ONLY)}
 
 
 def load_config() -> dict:
@@ -189,6 +191,10 @@ class Assistant:
     def on(self, feature: str | None) -> bool:
         return feature is None or self.cfg.get("features", {}).get(feature, True)
 
+    def skills_on(self, hook: str) -> list:
+        """The skills that are on and have this optional part (tick, prompt, status, health)."""
+        return [s for s in skills.SKILLS if getattr(s, hook) and self.on(s.FEATURE)]
+
     def unmute_after_goodnight(self) -> None:
         """Goodnight mutes the Mac; undo that so the next reply or reminder is heard."""
         if self.muted_by_goodnight:
@@ -283,9 +289,8 @@ class Assistant:
             "usage": self.usage(),
             "latency": list(self.latency),
             "corrections": self.corrections,
-            "memory": [f["fact"] for f in memory.facts()] if self.on("memory") else None,
             "push_to_talk": self.cfg["listen"].get("push_to_talk", "option+m") if self.voice else "",
-        }
+        } | {k: v for s in self.skills_on("status") for k, v in s.status(self).items()}
 
     def settings(self) -> dict:
         """What the panel's settings and modes editors show. API keys never leave: only saved or not."""
@@ -481,7 +486,7 @@ class Assistant:
         talking = intent.action == "talk" or self.talking()
         if talking and self.converse(text, intent):
             return intent
-        local_only = talking or intent.action in ("goodnight", "cancel", "yes") or (
+        local_only = talking or intent.action in LOCAL_ONLY or intent.action == "yes" or (
             intent.action == "custom" and "run" in self.commands[intent.target])
         ai_tried = ai_first and self.ai_handles_everything() and not local_only
         if ai_tried and self.ask_ai(text, offline_ok=True):
@@ -711,7 +716,7 @@ class Assistant:
     def ai_command_ok(self, command: str) -> bool:
         """Only commands you could say yourself, and never goodnight or your `run` commands."""
         intent = parse(command, self.phrases)
-        if intent.action in ("goodnight", "unknown", "ask", "cancel", "talk", "hello") or not self.on(FEATURE.get(intent.action)):
+        if intent.action in (*LOCAL_ONLY, "unknown", "ask", "talk", "hello") or not self.on(FEATURE.get(intent.action)):
             return False
         if intent.action == "custom":
             return "run" not in self.commands[intent.target]
@@ -747,13 +752,12 @@ class Assistant:
                 "remind me in <number> minutes to <message>, remind me at <time> to <message>, "
                 "new project <name>, how long to work, how long to get home, nearest <kind of place>.\n"
                 f"Apps: {', '.join(relevant(text, self.apps.apps, 12))}." + self.ai_app_context(text)
-                + self.personal())
+                + self.personal(text))
 
-    def personal(self) -> str:
+    def personal(self, text: str = "") -> str:
         """What the AI should know about you and what just happened, so "close it" and "what
-        should I cook" fit. Memory facts only while the memory feature is on."""
-        out = memory.prompt() if self.on("memory") else ""
-        out += news.prompt() if self.on("news") else ""
+        should I cook" fit: what the skills that are on add (memory, news), and the last app."""
+        out = "".join(s.prompt(self, text) for s in self.skills_on("prompt"))
         if self.last_app:
             out += f"\nThe last app the user opened or closed: {self.last_app} (\"it\" may mean that)."
         return out
@@ -923,7 +927,7 @@ class Assistant:
 
     def start_background(self) -> None:
         """Time-based checks and the HTTP endpoint, if their features are on."""
-        if any(self.on(f) for f in ("reminders", "schedule", "exports", "disk", "wake")):
+        if any(self.on(f) for f in ("reminders", "schedule", "exports", "disk", "wake")) or self.skills_on("tick"):
             threading.Thread(target=self.background_loop, daemon=True).start()
         if self.on("http"):
             h = self.cfg.get("http", {})
@@ -1016,6 +1020,12 @@ class Assistant:
         if self.on("disk") and now >= self.next_disk_check:
             self.next_disk_check = now + 600
             self.check_disk()
+        for s in self.skills_on("tick"):
+            try:
+                s.tick(self, now)
+            except Exception:              # one skill going wrong must not stop the others (reminders)
+                import traceback
+                traceback.print_exc()
 
     # ── calls ──
     def watch_calls(self) -> bool:

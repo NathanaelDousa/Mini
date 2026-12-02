@@ -21,6 +21,7 @@ PHRASES = [f"{s} [unk]" for s in STARTS] + [
 WORDS = {}
 AI = "what's the news, tech news, news about <topic>"
 ACTIONS = ["news"]
+SETTINGS = {"news": {"feeds": [str]}}
 
 READ, KEEP, CACHE_SECONDS, CONTEXT_SECONDS = 3, 8, 300, 15 * 60
 _cache: dict[str, tuple[float, str, list[dict]]] = {}    # url -> (when, source name, items)
@@ -68,7 +69,7 @@ def fetch(url: str) -> tuple[str, list[dict]]:
     return source, items
 
 
-def prompt() -> str:
+def prompt(a, text: str) -> str:
     """For the AI prompt: the headlines just read out, numbered as spoken, while they're fresh."""
     if not last or time.time() - last["t"] > CONTEXT_SECONDS:
         return ""

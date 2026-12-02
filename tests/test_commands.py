@@ -90,4 +90,21 @@ said.clear()
 b.handle("what's the time")
 check("skill handler runs through handle()", said[-1].startswith("It is "), True)
 
+# Optional parts: a skill without them gets the defaults; one with them is called while it's on.
+from mini import commands, health
+check("skills: optional parts filled in", all(hasattr(s, k) for s in skills.SKILLS for k in commands.OPTIONAL), True)
+ticks = []
+fake = SimpleNamespace(FEATURE="fake", tick=lambda a, now: ticks.append(now), prompt=lambda a, text: "\nFAKE " + text,
+                       status=lambda a: {"fake": 1}, health=lambda a: [health.item("Fake", True, "fine")])
+skills_before = list(commands.SKILLS)
+commands.SKILLS.append(fake)
+b.next_disk_check = b.next_call_check = float("inf")
+b.background_tick(None, set())
+check("hooks: tick, prompt, status, health", (len(ticks), "FAKE hi" in b.ai_prompt("hi"), b.status()["fake"],
+                                             "Fake" in [c["name"] for c in health.checks(b)]), (1, True, 1, True))
+b.cfg["features"]["fake"] = False
+ticks.clear(); b.background_tick(None, set())
+check("hooks: nothing while the feature is off", (ticks, "fake" in b.status(), "FAKE" in b.ai_prompt("hi")), ([], False, False))
+commands.SKILLS[:] = skills_before
+
 finish()

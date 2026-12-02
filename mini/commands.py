@@ -256,8 +256,15 @@ import importlib  # noqa: E402
 import pkgutil  # noqa: E402
 from pathlib import Path  # noqa: E402
 
+# What a skill may leave out (see mini/skills/__init__.py): these stand in for it.
+OPTIONAL = {"STARTS": [], "WORDS": {}, "FREE_TEXT": set(), "LOCAL_ONLY": set(), "SETTINGS": {},
+            "installed": lambda: True, "tick": None, "prompt": None, "status": None, "health": None}
 SKILLS = [importlib.import_module(f"{__package__}.skills.{m.name}")
           for m in sorted(pkgutil.iter_modules([str(Path(__file__).with_name("skills"))]), key=lambda m: m.name)]
+for _s in SKILLS:
+    for _k, _v in OPTIONAL.items():
+        vars(_s).setdefault(_k, _v)
+SKILLS = [s for s in SKILLS if s.installed()]      # its model or package is missing: as if it weren't there
 FIXED_PHRASES += [p for s in SKILLS for p in s.PHRASES]
-OPEN_ENDED += tuple(start for s in SKILLS for start in getattr(s, "STARTS", []))
+OPEN_ENDED += tuple(start for s in SKILLS for start in s.STARTS)
 HELP.update({s.FEATURE: s.HELP for s in SKILLS})

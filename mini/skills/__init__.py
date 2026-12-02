@@ -10,6 +10,17 @@ Every module in this folder is a skill (mini/commands.py loads them, in name ord
   parse(t, guard) -> Intent | None   t is normalize()d text; guard: see commands.only_words_of
   handle(a, intent)                  a is the running Assistant (a.say, a.mac, a.cfg, ...)
 
+Optional (commands.OPTIONAL fills in what's left out). The functions only run while FEATURE is on:
+  STARTS      starts of sentences whose rest can be any words ("remember that")
+  FREE_TEXT   its actions whose words can be anything: the audio is re-read without the grammar
+  LOCAL_ONLY  its actions the AI may never run
+  SETTINGS    {config group: rules} the panel may change, checked like settings.EDITABLE
+  installed() -> bool                its model or package is present (False: the skill isn't loaded)
+  tick(a, now)                       every second, from the background thread (now = time.time())
+  prompt(a, text) -> str             context for the AI prompt ("" for none)
+  status(a) -> dict                  merged into GET /status, for the panel
+  health(a) -> list                  rows for the Health card (health.item(...))
+
 Skills are tried after Mini's own rules for reminders, maps, projects, menus and shortcuts, and
 before "open/close <app>".
 """
