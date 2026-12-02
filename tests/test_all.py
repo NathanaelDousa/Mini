@@ -18,6 +18,9 @@ Assistant.save_state = lambda self, **changes: self.state.update(changes)
 # The same apps on every Mac (and on CI): what's installed here mustn't change the results.
 INSTALLED = ["Adobe Photoshop 2026", "Adobe Premiere Pro 2026", "Adobe Media Encoder 2026", "Visual Studio Code",
              "Brave Browser", "Claude", "OBS", "Spotify", "Finder", "Terminal", "Docker", "Safari", "Elgato Stream Deck"]
+# Never the real news feeds: tests fake them (see "news" below).
+from mini.skills import news
+news._get = lambda url: (_ for _ in ()).throw(OSError("no network in tests"))
 AppIndex.from_system = classmethod(lambda cls, aliases=None: cls(INSTALLED, aliases))
 from mini.reminders import Reminder, ReminderStore, parse_reminder
 
@@ -471,7 +474,7 @@ check("follow-up: after an AI answer a question goes to the AI too, with the ans
 heard = iter(["yes please", ""])
 calls.clear()
 ai.ask = fake_ask({"command": "", "answer": "I can open the News app if you'd like."})
-a.handle_and_follow_up("what's the latest news")
+a.handle_and_follow_up("what's new in films")
 check("follow-up: 'yes please' to an AI offer goes back to the AI, with its offer",
       (len(calls), "News app" in calls[-1][1]), (2, True))
 ai.ask = lambda c, s, t, **kw: None
@@ -1086,6 +1089,43 @@ mem.handle("yes")
 check("memory: forget everything after yes", memory.facts(), [])
 check("memory: panel add + forget", (mem.change_memory({"add": "I like short answers"}),
       mem.change_memory({"forget": "I like short answers"})), (["I like short answers"], []))
+
+# ── news (feeds faked: no network) ──
+RSS = (b'<rss><channel><title>BBC News</title>'
+       b'<item><title>Storm hits the coast</title><description>Floods &amp; rescues in the south.</description></item>'
+       b'<item><title>Apple shows a new Mac</title><description>&lt;p&gt;It is fast.&lt;/p&gt;</description></item>'
+       b'<item><title>Elections called</title><description>Vote in March.</description></item>'
+       b'<item><title>Fourth story</title></item></channel></rss>')
+ATOM = (b'<feed xmlns="http://www.w3.org/2005/Atom"><title>The Verge</title>'
+        b'<entry><title>Apple Vision update</title><content type="html">&lt;b&gt;New&lt;/b&gt; things</content></entry></feed>')
+check("news: RSS", news.read_feed(RSS)[1][1], {"title": "Apple shows a new Mac", "summary": "It is fast."})
+check("news: Atom", news.read_feed(ATOM), ("The Verge", [{"title": "Apple Vision update", "summary": "New things"}]))
+nw = Assistant(load_config(), dry_run=True)
+nw.cfg["news"] = {"feeds": ["top https://bbc.test/rss", "tech https://verge.test/rss", "local file:///etc/passwd"]}
+check("news: only http(s) feeds", list(news.feeds(nw.cfg)), ["top", "tech"])
+check("news: parse", [(i.action, i.target) for i in map(lambda t: parse(t, nw.phrases),
+      ["what's the latest news", "tech news", "any news about apple", "what's going on in tech", "headlines"])],
+      [("news", ""), ("news", "tech"), ("news", "apple"), ("news", "tech"), ("news", "")])
+got = []
+news._get = lambda url: got.append(url) or (RSS if "bbc" in url else ATOM)
+said = []
+nw.mac.say = lambda text: said.append(text if isinstance(text, str) else " ".join(text))
+nw.handle("what's the latest news")
+check("news: reads three", said[-1], "Here's the latest news. One: Storm hits the coast. Two: Apple shows a new Mac. "
+      "Three: Elections called.")
+check("news: the follow-up window opens", nw.last_answer[1] == said[-1], True)
+check("news: headlines go to the AI", ("4. Fourth story" in nw.ai_prompt("tell me more about the second one"),
+                                       "Floods & rescues" in nw.ai_prompt("x")), (True, True))
+nw.handle("any news about apple")
+check("news: search all feeds, cached", (said[-1], got),
+      ("Here's the news about apple. One: Apple shows a new Mac. Two: Apple Vision update.",
+       ["https://bbc.test/rss", "https://verge.test/rss"]))
+news._get = lambda url: (_ for _ in ()).throw(OSError("offline"))
+news._cache.clear()
+nw.handle("tech news")
+check("news: offline", said[-1], "I couldn't get the news right now.")
+news.last["t"] = 0
+check("news: old headlines leave the prompt", "Fourth story" in nw.ai_prompt("x"), False)
 
 # ── "close it": the last app ──
 it = Assistant(load_config(), dry_run=True)

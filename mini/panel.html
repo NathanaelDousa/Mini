@@ -498,6 +498,10 @@
           <label class="field"><span>Work address</span><input id="sWork" maxlength="150" placeholder="Start typing, or a company name…" list="workList" autocomplete="off"></label>
           <datalist id="workList"></datalist>
         </section>
+        <section class="card">
+          <h2>News</h2><p class="note">RSS feeds, one per line: a name, a space, the feed's address. The first is “the news”; “tech news” reads the one called tech; “news about Apple” searches them all.</p>
+          <label class="field"><span>Feeds</span><textarea id="sNews" rows="5" placeholder="tech https://www.theverge.com/rss/index.xml"></textarea></label>
+        </section>
         <section class="card wide">
           <h2>Features</h2><p class="note">Off means not loaded, and its commands are ignored.</p>
           <div id="sFeatures"></div>
@@ -992,6 +996,7 @@
     $("sReplies").previousElementSibling.textContent =
       `What ${v.assistant.name} says when you only say the wake phrase (one per line, picked at random; {owner} = your name)`;
     $("sHome").value = v.places.home || ""; $("sWork").value = v.places.work || "";
+    $("sNews").value = (v.news.feeds || []).join("\n");
     const dev = v.listen.device || "", match = o.mics.find(m => dev && m.toLowerCase().includes(dev.toLowerCase())) || dev;
     options($("sMic"), [["", "The Mac's default input"], ...o.mics.map(m => [m, m]), ...(match && !o.mics.includes(match) ? [[match, match]] : [])], match);
     const modes = Object.keys(conf.commands).map(n => [`${n} mode`, `${cap(n)} mode`]);
@@ -1128,6 +1133,7 @@
                    replies: $("sReplies").value.split("\n").map(l => l.trim()).filter(Boolean) },
       wake: { phrase: $("sWake").value.trim().toLowerCase(), pause_in_calls: $("sCalls").checked },
       places: { home: $("sHome").value.trim(), work: $("sWork").value.trim() },
+      news: { feeds: $("sNews").value.split("\n").map(l => l.trim()).filter(Boolean) },
       listen: { device: $("sMic").value, more_seconds: +$("sMore").value, free_speech: $("sFree").value },
       clap: { double: $("sDouble").value, triple: $("sTriple").value },
       features, ai,

@@ -38,7 +38,7 @@ from .reminders import ReminderStore, describe, parse_reminder
 from . import ai, helpers, kokoro, maps, menus, server, settings, skills
 from .exports import ExportWatcher, spoken_name
 from .projects import create_project
-from .skills import memory
+from .skills import memory, news
 from .schedule import due_entries
 from .voice import BLOCK, RATE, Voice
 
@@ -740,6 +740,7 @@ class Assistant:
         """What the AI should know about you and what just happened, so "close it" and "what
         should I cook" fit. Memory facts only while the memory feature is on."""
         out = memory.prompt() if self.on("memory") else ""
+        out += news.prompt() if self.on("news") else ""
         if self.last_app:
             out += f"\nThe last app the user opened or closed: {self.last_app} (\"it\" may mean that)."
         return out

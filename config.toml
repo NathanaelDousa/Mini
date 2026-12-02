@@ -40,6 +40,7 @@ maps = true           # "how's the traffic to work", "nearest supermarket" (Appl
 weather = true        # "what's the weather", "will it rain tomorrow" (Open-Meteo, online, no key;
                       # sends your home's coordinates rounded to ~1 km, never the address)
 shortcuts = true      # "run add artwork": your Apple Shortcuts, also in modes (shortcuts = [...])
+news = true           # "what's the latest news", "tech news", "any news about apple" (RSS feeds, see [news])
 menus = true          # "save", "export media", "click file > new window": the menus of the app in front
                       # (macOS asks once for Accessibility permission)
 http = true           # local endpoint for Stream Deck, scripts and `./run.sh --do "work mode"`
@@ -76,6 +77,15 @@ token = ""
 # Put your real ones in config.local.toml (or the panel's Settings), not here.
 home = ""
 work = ""
+
+[news]
+# "<name> <feed url>", one per line (RSS or Atom). The first is "the news"; "tech news" reads the
+# one named tech; "news about apple" searches them all. Free, no key; only these sites are asked.
+feeds = ["top https://feeds.bbci.co.uk/news/rss.xml",
+         "tech https://www.theverge.com/rss/index.xml",
+         "dutch https://nltimes.nl/rss",
+         "business https://feeds.bbci.co.uk/news/business/rss.xml",
+         "science https://feeds.bbci.co.uk/news/science_and_environment/rss.xml"]
 
 [disk]
 warn_gb = 20            # say something when free space drops below this
