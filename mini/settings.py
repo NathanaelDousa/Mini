@@ -31,7 +31,6 @@ EDITABLE = {
                   "kokoro_voice": tuple(KOKORO_VOICES),
                   "replies": [str]},
     "wake": {"phrase": WAKE_PHRASE, "pause_in_calls": bool, "min_confidence": (0.75, 0.9, 0.97)},
-    "places": {"home": str, "work": str},
     "listen": {"device": str, "more_seconds": int, "answer_seconds": int, "free_speech": ("vosk", "apple"),
                "cut_in": bool, "push_to_talk": SHORTCUT},
     "clap": {"double": str, "triple": str, "threshold": (0.2, 0.3, 0.45)},

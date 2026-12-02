@@ -1,6 +1,6 @@
 """Skills: one file per feature, so a new one touches one place. See CONTRIBUTING.md, "Write a skill".
 
-Every module in this folder is a skill (mini/commands.py loads them, in name order). One declares:
+Every module in this folder is a skill (mini/commands.py loads them, by ORDER then name). One declares:
   FEATURE   its [features] switch (on unless config turns it off)
   HELP      (label, switch text for the panel, what it does in a few spoken words, examples)
   PHRASES   sentences for the speech grammar (whole sentences are heard far better than words)
@@ -12,7 +12,9 @@ Every module in this folder is a skill (mini/commands.py loads them, in name ord
 
 Optional (commands.OPTIONAL fills in what's left out). The functions only run while FEATURE is on:
   STARTS      starts of sentences whose rest can be any words ("remember that")
-  FIRST       True: tried before Mini's own rules for maps, menus and shortcuts (reminders)
+  ORDER       skills are tried in this order (default 50); under 50: before Mini's own rules for
+              help, undo, menus and shortcuts (reminders 10, maps 20, projects 30)
+  NEEDS       other skills it needs (weather: maps): without them it isn't loaded
   FREE_TEXT   its actions whose words can be anything: the audio is re-read without the grammar
   LOCAL_ONLY  its actions the AI may never run
   SETTINGS    {config group: rules} the panel may change, checked like settings.EDITABLE
@@ -24,7 +26,7 @@ Optional (commands.OPTIONAL fills in what's left out). The functions only run wh
   status(a) -> dict                  merged into GET /status, for the panel
   health(a) -> list                  rows for the Health card (health.item(...))
 
-Skills are tried after Mini's own rules for maps, menus and shortcuts (unless FIRST), and
+Skills are tried after Mini's own rules for menus and shortcuts (unless ORDER < 50), and
 before "open/close <app>".
 """
 

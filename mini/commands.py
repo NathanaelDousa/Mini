@@ -24,13 +24,10 @@ let's talk|let's chat|talk to me|conversation mode|that's all|that's it|bye|good
 yes|yes please|yeah|yeah please|yep|sure|go ahead|confirm|do it|no|no thanks
 and|then|and then|also
 save|save as|undo|redo|copy|paste|cut|select all|find|print|duplicate|new tab|close tab|new window|close window|new folder|zoom in|zoom out|enter full screen|minimize|reload page|show all tabs|bold|italic|underline
-how is the traffic to work|traffic to work|how long to work|how long to get to work|how long does it take to get to work
-how long to get home|how long does it take to get home|how is the traffic home|how long is the drive home
 """.replace("\n", "|").strip("|").split("|")
 # Starts of commands whose rest can be any words: the grammar hears the start, then the
 # audio is re-read without a grammar (see FREE_TEXT in main.py).
 FREE_STARTS = ["ask", "ask you", "question"]
-NEAR_STARTS = ["where is the nearest", "nearest", "find the nearest", "closest", "where is the closest"]
 # "click export media", "run add artwork": the rest is a menu item or shortcut name.
 MENU_STARTS = ["click", "click on", "choose", "menu"]
 SHORTCUT_STARTS = ["run shortcut", "run the shortcut", "shortcut"]
@@ -53,13 +50,13 @@ def grammar_phrases(app_names: list[str], custom: list[str], extra: list[str] = 
         out += [name, f"open {name}", f"open the {name}", f"launch {name}", f"start {name}",
                 f"close {name}", f"quit {name}", f"and {name}"]      # "close photoshop and spotify"
     out += [f"{s} {c}" for s in MODE_STARTS for c in custom]
-    starts = FREE_STARTS + NEAR_STARTS + MENU_STARTS + SHORTCUT_STARTS
+    starts = FREE_STARTS + MENU_STARTS + SHORTCUT_STARTS
     out += [f"{s} [unk]" for s in starts]
     return out
 
 
 # Commands whose words after the start can be anything (the grammar hears those as [unk]).
-OPEN_ENDED = tuple(FREE_STARTS + NEAR_STARTS + MENU_STARTS + SHORTCUT_STARTS)
+OPEN_ENDED = tuple(FREE_STARTS + MENU_STARTS + SHORTCUT_STARTS)
 
 
 def snap(heard: str, phrases: list[str], cutoff: float = 75) -> str:
@@ -78,8 +75,6 @@ HELP = {
     "apps": ("Apps", "Open and close apps by name", "open and close apps",
              ["open photoshop", "close spotify", "close photoshop and spotify"]),
     "goodnight": ("Goodnight", "Closes apps, mutes, screen off", "shut everything down for the night", ["goodnight", "shut down"]),
-    "maps": ("Traffic & places", "Apple Maps: travel times, nearest shops", "check traffic",
-             ["how long to get home", "where is the nearest supermarket"]),
     "menus": ("App menus", "“Save”, “export media”: menus of the app in front", "click app menus",
               ["save", "click export media", "zoom in"]),
     "shortcuts": ("Shortcuts", "Run your Apple Shortcuts by name", "run your Apple Shortcuts", ["run shortcut add artwork"]),
@@ -172,8 +167,8 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
              "shut it all down", "goodnight mode", "good night mode", "shut down", "shutdown"}:
         return Intent("goodnight")
 
-    for skill in SKILLS:                             # reminders: claimed by how the sentence starts
-        if skill.FIRST and (intent := skill.parse(t, guard)):
+    for skill in SKILLS:                             # reminders, maps, projects (ORDER < 50)
+        if skill.ORDER < 50 and (intent := skill.parse(t, guard)):
             return intent
     if t in {"hello", "hi", "thanks", "thank you"}:
         return Intent("hello", t)
@@ -182,17 +177,6 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
     if t in {"undo that", "undo the last thing", "undo what you did", "take that back", "undo it"}:
         return Intent("undo")              # plain "undo" stays the menu item of the app in front
 
-    # Apple Maps: "how's the traffic to work", "how long to get home", "nearest supermarket"
-    # Only your saved places ([places] home/work): "how long to boil an egg" is a question for the AI.
-    m = (re.search(r"\b(?:traffic|how long|how far|drive|commute)\b.*?\bto (?:get |go |drive )?(?:to )?(?:the |my )?(home|work)$", t)
-         or re.search(r"\b(?:traffic|drive|commute|how long)\b.*?\b(home|work)$", t))
-    if m:
-        return Intent("traffic", m.group(1))
-    # Not "the nearest star to earth": a place relative to something else is a question for the AI.
-    m = (re.search(r"\b(?:nearest|closest)\s+((?:(?! to | from | in the ).)+)$", t)
-         or re.search(r"^(?:find|where s|where is|is there)?\s*(?:a |an |the )?(.+?)\s+(?:nearby|near me|near here|close by|around here)$", t))
-    if m:
-        return Intent("near", m.group(1))
     # In-app control: menu items of the app in front, and Apple Shortcuts
     if t in MENU_WORDS:
         return Intent("menu", t)
@@ -204,7 +188,7 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
         return Intent("shortcut", m.group(1))
 
     for skill in SKILLS:                             # weather, music, volume… (mini/skills/)
-        if not skill.FIRST and (intent := skill.parse(t, guard)):
+        if skill.ORDER >= 50 and (intent := skill.parse(t, guard)):
             return intent
 
     for w in sorted(OPEN_WORDS, key=len, reverse=True):
@@ -223,7 +207,7 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
     return Intent("open", t, fallback=True)
 
 
-# Every file in mini/skills/ is a skill, tried in name order. They import Intent and only_words_of
+# Every file in mini/skills/ is a skill, tried by ORDER, then name. They import Intent and only_words_of
 # from here, so they're loaded last.
 import importlib  # noqa: E402
 import pkgutil  # noqa: E402
@@ -231,7 +215,7 @@ from pathlib import Path  # noqa: E402
 
 # What a skill may leave out (see mini/skills/__init__.py): these stand in for it.
 OPTIONAL = {"HELP": None, "PHRASES": [], "STARTS": [], "WORDS": {}, "AI": "", "ACTIONS": [],
-            "parse": lambda t, guard=True: None, "handle": None, "FIRST": False, "ai_ok": None,
+            "parse": lambda t, guard=True: None, "handle": None, "ORDER": 50, "NEEDS": [], "ai_ok": None,
             "FREE_TEXT": set(), "LOCAL_ONLY": set(), "SETTINGS": {}, "installed": lambda: True,
             "tick": None, "prompt": None, "status": None, "health": None, "woken": None}
 SKILLS = [importlib.import_module(f"{__package__}.skills.{m.name}")
@@ -239,7 +223,9 @@ SKILLS = [importlib.import_module(f"{__package__}.skills.{m.name}")
 for _s in SKILLS:
     for _k, _v in OPTIONAL.items():
         vars(_s).setdefault(_k, _v)
-SKILLS = [s for s in SKILLS if s.installed()]      # its model or package is missing: as if it weren't there
+SKILLS = sorted((s for s in SKILLS if s.installed()), key=lambda s: s.ORDER)   # not installed: as if it weren't there
+_names = {s.__name__.rsplit(".", 1)[1] for s in SKILLS}
+SKILLS = [s for s in SKILLS if set(s.NEEDS) <= _names]        # weather needs maps
 FIXED_PHRASES += [p for s in SKILLS for p in s.PHRASES]
 OPEN_ENDED += tuple(start for s in SKILLS for start in s.STARTS)
 HELP.update({s.FEATURE: s.HELP for s in SKILLS if s.HELP})

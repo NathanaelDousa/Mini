@@ -34,14 +34,14 @@ from .actions import IS_MAC, Mac
 from .apps import AppIndex
 from .clap import ClapDetector
 from .commands import HELP, OPEN_ENDED, Intent, normalize, parse
-from . import ai, helpers, kokoro, maps, menus, server, settings, skills
+from . import ai, helpers, kokoro, menus, server, settings, skills
 from .skills import memory, news
 from .voice import BLOCK, RATE, Voice
 
 ROOT = Path(__file__).resolve().parent.parent
 
 # Which [features] switch each built-in intent belongs to. Anything not listed is always on.
-FEATURE = {"open": "apps", "close": "apps", "goodnight": "goodnight", "ask": "ai", "traffic": "maps", "near": "maps",
+FEATURE = {"open": "apps", "close": "apps", "goodnight": "goodnight", "ask": "ai",
            "menu": "menus", "shortcut": "shortcuts",
            **{action: s.FEATURE for action, s in skills.BY_ACTION.items()}}
 # Conversation ("let's talk"): only a small rolling history is sent, so a turn costs a few
@@ -63,7 +63,7 @@ TALK_END = {"thanks", "thank you", "thanks mini", "thank you mini", "stop", "tha
 AI_COMMANDS = ", ".join(["save, undo, new tab",
                          *(s.AI for s in skills.SKILLS if s.AI)])
 # Commands whose text can be any words, so the audio is re-read without the command vocabulary.
-FREE_TEXT = {"ask", "near", "menu", "shortcut", *(a for s in skills.SKILLS for a in s.FREE_TEXT)}
+FREE_TEXT = {"ask", "menu", "shortcut", *(a for s in skills.SKILLS for a in s.FREE_TEXT)}
 # Never run by the AI, and never sent to it first (AI mode "always").
 LOCAL_ONLY = {"goodnight", "cancel", *(a for s in skills.SKILLS for a in s.LOCAL_ONLY)}
 
@@ -548,10 +548,6 @@ class Assistant:
             self.goodnight(confirm=False)
         elif intent.action in skills.BY_ACTION:     # weather, music, volume… (mini/skills/)
             skills.BY_ACTION[intent.action].handle(self, intent)
-        elif intent.action == "traffic":
-            self.traffic(intent.target)
-        elif intent.action == "near":
-            self.nearest(intent.target)
         elif intent.action == "ask":
             if ai_tried or not intent.target:     # the AI already had its go
                 self.say(self.cfg["assistant"]["not_understood"] if intent.target else "What's your question?")
@@ -715,8 +711,7 @@ class Assistant:
                 "Only if you really can't tell what they want, ask one short question back, ending "
                 "with a question mark (the user can answer it). If the words are garbled or clearly not meant for you (background talk, TV), "
                 "leave both empty.\n\n"
-                f"Commands: {AI_COMMANDS}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>, "
-                "how long to work, how long to get home, nearest <kind of place>.\n"
+                f"Commands: {AI_COMMANDS}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>.\n"
                 f"Apps: {', '.join(relevant(text, self.apps.apps, 12))}." + self.ai_app_context(text)
                 + self.personal(text))
 
@@ -1001,49 +996,6 @@ class Assistant:
             tmp = self.state_path.with_suffix(".tmp")   # write then swap: a crash can't leave half a file
             tmp.write_text(json.dumps(self.state))
             tmp.replace(self.state_path)
-
-    # ── Apple Maps (maps.py) ──
-    def traffic(self, where: str) -> None:
-        places = self.cfg.get("places", {})
-        if not places.get(where):
-            return self.say(f"I don't know where {where} is. Add it in Settings, under Places.")
-        start = places.get("work") if where == "home" else places.get("home")
-        if not start:
-            return self.say(f"Add your {'work' if where == 'home' else 'home'} address in Settings first.")
-        try:
-            self.count("maps")
-            r = maps.eta(start, places[where])
-        except (RuntimeError, OSError) as e:
-            return self.say(f"I couldn't check the traffic: {e}.")
-        self.say(maps.traffic_sentence("Getting home" if where == "home" else f"Getting to {where}", r))
-
-    def suggest_places(self, typed: str, near: str = "") -> list[str]:
-        """For the panel's address fields: Apple's suggestions while you type (what you typed goes to Apple)."""
-        typed, near = typed.strip()[:100], near.strip()[:150]
-        if len(typed) < 3 or not self.on("maps"):
-            return []
-        try:
-            self.count("maps")
-            return maps.suggest(typed, near)
-        except (RuntimeError, OSError) as e:
-            print(f"  (address suggestions: {e})")
-            return []
-
-    def nearest(self, what: str) -> None:
-        home = self.cfg.get("places", {}).get("home")
-        if not home:
-            return self.say("Add your home address in Settings first, so I know where to look.")
-        try:
-            self.count("maps")
-            found = maps.nearby(what, home)
-        except (RuntimeError, OSError) as e:
-            return self.say(f"I couldn't search the map: {e}.")
-        if not found:
-            return self.say(f"I couldn't find a {what} within 10 kilometres.")
-        first = found[0]
-        where = f", on {first['address']}" if first["address"] else ""
-        also = f" There's also {found[1]['name']}, {maps.distance(found[1]['km'])} away." if len(found) > 1 else ""
-        self.say(f"The nearest {what} is {first['name']}, {maps.distance(first['km'])} away{where}.{also}")
 
     # ── goodnight ──
     def goodnight(self, confirm: bool = True) -> None:

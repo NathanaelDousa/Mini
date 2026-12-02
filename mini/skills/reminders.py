@@ -30,7 +30,7 @@ PHRASES = [f"{s} [unk]" for s in STARTS] + [
 AI = "what are my reminders, clear my reminders, remind me in <number> minutes to <message>, remind me at <time> to <message>"
 ACTIONS = ["remind", "reminders_list", "reminders_clear"]
 FREE_TEXT = {"remind"}
-FIRST = True        # before Mini's maps rules: "remind me in ten minutes to drive to work" is a reminder
+ORDER = 10          # first: "remind me in ten minutes to drive to work" is a reminder, not maps
 ROOT = Path(__file__).resolve().parents[2]
 
 ONES = {"zero": 0, "oh": 0, "one": 1, "a": 1, "an": 1, "two": 2, "three": 3, "four": 4, "five": 5,

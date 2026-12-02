@@ -1,7 +1,7 @@
 """Weather for your home: "what's the weather", "will it rain tomorrow" (Open-Meteo, mini/weather.py)."""
 import re
 
-from .. import maps, weather
+from .. import weather
 from ..commands import Intent, only_words_of
 
 FEATURE = "weather"
@@ -14,6 +14,7 @@ PHRASES = ["what's the weather", "what is the weather", "how is the weather", "w
 WORDS = {("weather", "today"): "outside forecast looking", ("weather", "tomorrow"): "forecast going"}
 AI = "what's the weather, weather tomorrow"
 ACTIONS = ["weather"]
+NEEDS = ["maps"]     # your home's coordinates come from Apple Maps
 
 
 def parse(t: str, guard: bool = True) -> Intent | None:
@@ -31,6 +32,7 @@ def handle(a, intent: Intent) -> None:
     try:
         spot = a.state.get("home_coords", {})
         if spot.get("address") != home:               # ask Apple once, then remember it
+            from . import maps                        # here: weather only loads when maps is there (NEEDS)
             a.count("maps")
             spot = {"address": home, **maps.where(home)}
             a.save_state(home_coords=spot)

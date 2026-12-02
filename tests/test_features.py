@@ -94,7 +94,7 @@ for text, want in [("what is a lock screen", False), ("how long to boil an egg",
 
 said = []
 # ── traffic and places (Apple Maps faked: no network) ──
-from mini import maps
+from mini.skills import maps
 
 for text, action, target in [
     ("how's the traffic to work", "traffic", "work"), ("how long to get home", "traffic", "home"),
@@ -136,14 +136,14 @@ for now, usual, want in [(10, 10, "The roads are clear."), (11, 10, "The roads a
 typed = []
 maps.suggest = lambda q, near: typed.append((q, near)) or ["Damrak 1, Amsterdam, Netherlands"]
 check("places: suggestions while typing, near the other address",
-      (m.suggest_places("damrak 1", "Schiphol"), typed), (["Damrak 1, Amsterdam, Netherlands"], [("damrak 1", "Schiphol")]))
-check("places: no lookup for 1-2 letters", m.suggest_places("da"), [])
-check("places: long input is cut off", typed.clear() or (m.suggest_places("x" * 500), len(typed[0][0]))[1], 100)
+      (maps.suggest_places(m, "damrak 1", "Schiphol"), typed), (["Damrak 1, Amsterdam, Netherlands"], [("damrak 1", "Schiphol")]))
+check("places: no lookup for 1-2 letters", maps.suggest_places(m, "da"), [])
+check("places: long input is cut off", typed.clear() or (maps.suggest_places(m, "x" * 500), len(typed[0][0]))[1], 100)
 def fail(*_):
     raise RuntimeError("Apple Maps didn't answer")
 maps.eta = fail
 maps.suggest = fail
-check("places: Apple Maps down -> no suggestions, no crash", m.suggest_places("damrak 1"), [])
+check("places: Apple Maps down -> no suggestions, no crash", maps.suggest_places(m, "damrak 1"), [])
 said.clear()
 m.handle("how long to work")
 check("maps: says what went wrong", said, ["I couldn't check the traffic: Apple Maps didn't answer."])
@@ -326,5 +326,11 @@ check("disk: free space in status and Health while on", (t.status()["disk_free_g
 t.cfg["features"]["disk"] = False
 check("disk: neither while off", ("disk_free_gb" in t.status(), "Disk" in [c["name"] for c in health.checks(t)]), (False, False))
 disk.free_gb = real_free_gb
+
+# ── skill order keeps the old rule order ──
+for text, want in [("where is the nearest storage unit", "near"), ("new project storage", "project"),
+                   ("click nearest supermarket", "near"), ("new project drive to work", "traffic")]:
+    check(f"order: {text!r} -> {want}", parse(text, PHRASES).action, want)
+check("weather needs maps", __import__("mini.skills.weather").skills.weather.NEEDS, ["maps"])
 
 finish()

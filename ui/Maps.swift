@@ -1,5 +1,5 @@
 // Apple Maps for Mini: travel time with live traffic, and places nearby. Free, no API key.
-// Built automatically by mini/maps.py the first time it's needed. Prints one line of JSON.
+// Built automatically by mini/skills/maps.py the first time it's needed. Prints one line of JSON.
 //
 //   mini-maps eta  "<from>" "<to>"        -> {"minutes": 22, "usual": 17, "km": 19.4, "via": "A10"}
 //     usual = the same trip at 3 AM (empty roads), so minutes - usual = the delay from traffic

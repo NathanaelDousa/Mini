@@ -136,8 +136,10 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
                     return self.reply(200, {"memory": app.change_memory(body)})
                 if self.path == "/corrections":
                     return self.reply(200, {"corrections": app.correct(body.get("heard", ""), body.get("meant", ""))})
-                if self.path == "/suggest":
-                    return self.reply(200, {"suggestions": app.suggest_places(str(body.get("q", "")), str(body.get("near", "")))})
+                if self.path == "/suggest":           # address suggestions: only with the maps skill
+                    maps = skills.BY_ACTION.get("traffic")
+                    return self.reply(200, {"suggestions": maps.suggest_places(app, str(body.get("q", "")), str(body.get("near", "")))
+                                            if maps else []})
                 if self.path == "/preview":
                     app.preview(str(body.get("tts", "")), str(body.get("voice", "")))
                     return self.reply(200, {"played": True})

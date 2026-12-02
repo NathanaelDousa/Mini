@@ -15,6 +15,7 @@ PHRASES = [f"{s} [unk]" for s in STARTS]
 AI = "new project <name>"
 ACTIONS = ["project"]
 FREE_TEXT = {"project"}
+ORDER = 30          # before the other skills, as before: "new project storage" is a project, not disk
 
 
 def parse(t: str, guard: bool = True) -> Intent | None:
