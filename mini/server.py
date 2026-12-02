@@ -133,7 +133,9 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
                     app.save_settings(body)
                     return self.reply(200, {"saved": True, "restarting": True})
                 if self.path == "/memory":           # {"add": "I like short answers"} or {"forget": "..."}
-                    return self.reply(200, {"memory": app.change_memory(body)})
+                    if not (mem := skills.BY_ACTION.get("remember")):
+                        raise ValueError("Memory isn't installed")
+                    return self.reply(200, {"memory": mem.change(app, body)})
                 if self.path == "/corrections":
                     return self.reply(200, {"corrections": app.correct(body.get("heard", ""), body.get("meant", ""))})
                 if self.path == "/suggest":           # address suggestions: only with the maps skill

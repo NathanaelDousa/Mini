@@ -23,8 +23,8 @@ check("memory: forget the closest one", [f["fact"] for f in memory.facts()], ["m
 mem.handle("forget everything about me")
 mem.handle("yes")
 check("memory: forget everything after yes", memory.facts(), [])
-check("memory: panel add + forget", (mem.change_memory({"add": "I like short answers"}),
-      mem.change_memory({"forget": "I like short answers"})), (["I like short answers"], []))
+check("memory: panel add + forget", (memory.change(mem, {"add": "I like short answers"}),
+      memory.change(mem, {"forget": "I like short answers"})), (["I like short answers"], []))
 
 # ── news (feeds faked: no network) ──
 RSS = (b'<rss><channel><title>BBC News</title>'

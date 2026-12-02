@@ -35,7 +35,6 @@ from .apps import AppIndex
 from .clap import ClapDetector
 from .commands import HELP, OPEN_ENDED, Intent, normalize, parse
 from . import ai, helpers, kokoro, menus, server, settings, skills
-from .skills import memory, news
 from .voice import BLOCK, RATE, Voice
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -363,16 +362,6 @@ class Assistant:
         settings.save_local(ROOT / "config.local.toml", {"corrections": fixes})
         self.corrections = fixes
         return fixes
-
-    def change_memory(self, body: dict) -> list[str]:
-        """The panel's Memory card: add a fact or forget one. Returns them all."""
-        if not self.on("memory"):
-            raise ValueError("Memory is off")
-        if body.get("add"):
-            memory.add(str(body["add"]))
-        elif body.get("forget"):
-            memory.remove(str(body["forget"]))
-        return [f["fact"] for f in memory.facts()]
 
     def set_ptt(self, down: bool) -> None:
         """Push to talk (the menu bar shortcut): held down = listening for one command."""

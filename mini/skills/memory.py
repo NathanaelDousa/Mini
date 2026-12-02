@@ -89,6 +89,17 @@ def prompt(a, text: str) -> str:
             if items else "")
 
 
+def change(a, body: dict) -> list[str]:
+    """The panel's Memory card (POST /memory): add a fact or forget one. Returns them all."""
+    if not a.on("memory"):
+        raise ValueError("Memory is off")
+    if body.get("add"):
+        add(str(body["add"]))
+    elif body.get("forget"):
+        remove(str(body["forget"]))
+    return [f["fact"] for f in facts()]
+
+
 def status(a) -> dict:
     """For the panel's Memory card."""
     return {"memory": [f["fact"] for f in facts()]}
