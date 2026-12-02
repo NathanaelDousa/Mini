@@ -98,12 +98,13 @@ fake = SimpleNamespace(FEATURE="fake", tick=lambda a, now: ticks.append(now), pr
                        status=lambda a: {"fake": 1}, health=lambda a: [health.item("Fake", True, "fine")])
 skills_before = list(commands.SKILLS)
 commands.SKILLS.append(fake)
-b.next_disk_check = b.next_call_check = float("inf")
-b.background_tick(None, set())
+from mini.skills import calls as callsk, disk
+disk.next_check = callsk.next_check = float("inf")
+b.background_tick()
 check("hooks: tick, prompt, status, health", (len(ticks), "FAKE hi" in b.ai_prompt("hi"), b.status()["fake"],
                                              "Fake" in [c["name"] for c in health.checks(b)]), (1, True, 1, True))
 b.cfg["features"]["fake"] = False
-ticks.clear(); b.background_tick(None, set())
+ticks.clear(); b.background_tick()
 check("hooks: nothing while the feature is off", (ticks, "fake" in b.status(), "FAKE" in b.ai_prompt("hi")), ([], False, False))
 commands.SKILLS[:] = skills_before
 

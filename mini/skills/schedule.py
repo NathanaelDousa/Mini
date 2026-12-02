@@ -30,3 +30,15 @@ def due_entries(entries: list[dict], now: datetime, fired: set) -> list[dict]:
             fired.add(key)
             out.append(e)
     return out
+
+
+FEATURE = "schedule"
+_fired: set = set()
+
+
+def tick(a, now: float) -> None:
+    for e in due_entries(a.cfg.get("schedule", []), datetime.now(), _fired):
+        if e.get("say"):
+            a.ring("Mini", e["say"], e["say"])
+        if e.get("do"):
+            a.handle(e["do"])

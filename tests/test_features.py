@@ -6,9 +6,11 @@ calls = []
 from datetime import timedelta
 import os
 
-from mini.exports import ExportWatcher, spoken_name
+from mini.skills.exports import ExportWatcher, spoken_name
 from mini.skills.projects import create_project
-from mini.schedule import due_entries
+from mini.skills.schedule import due_entries
+from mini.skills import calls as callsk, disk
+real_free_gb = disk.free_gb
 
 for text, action, target in [
     ("next song", "music", "next"), ("skip", "music", "next"), ("previous track", "music", "previous"),
@@ -58,29 +60,31 @@ calls.clear()
 a.mac._run = lambda *cmd, wait=True: calls.append(cmd)
 a.state_path = Path(tempfile.mkdtemp()) / "state.json"
 a.state = {}
-a.free_gb = lambda: 5
-a.check_disk()
-a.check_disk()
+disk.free_gb = lambda _: 5
+disk.check(a)
+disk.check(a)
 check("disk: warns once when low", sum("Heads up" in c[-1] for c in calls if c[0] == "say"), 1)
 b = Assistant(load_config(), dry_run=True)                 # "after a restart"
+disk.low = False
 b.state = dict(a.state)
 b.mac._run = lambda *cmd, wait=True: calls.append(cmd)
 calls.clear()
-b.free_gb = lambda: 5
-b.check_disk()
+disk.free_gb = lambda _: 5
+disk.check(b)
 check("disk: no repeat after a restart the same day", sum("Heads up" in c[-1] for c in calls if c[0] == "say"), 0)
-b.free_gb = lambda: 100
-b.check_disk()
+disk.free_gb = lambda _: 100
+disk.check(b)
 check("disk: re-arms after space is freed", b.state.get("disk_warned_on"), "")
 calls.clear()
-b.free_gb = lambda: 0.4
-b.check_disk()
-b.free_gb = lambda: 30
-b.check_disk()
+disk.free_gb = lambda _: 0.4
+disk.check(b)
+disk.free_gb = lambda _: 30
+disk.check(b)
 check("disk: a short dip (one low reading) doesn't warn", sum("Heads up" in c[-1] for c in calls if c[0] == "say"), 0)
-b.free_gb = lambda: 0.4
-b.check_disk(); b.check_disk()
+disk.free_gb = lambda _: 0.4
+disk.check(b); disk.check(b)
 check("disk: says the number with its decimal", [c[-1] for c in calls if c[0] == "say"][-1:], ["Heads up: only 0.4 gigabytes free."])
+disk.free_gb = real_free_gb
 for text, want in [("what is a lock screen", False), ("how long to boil an egg", False),
                    ("what is the nearest star to earth", False), ("lock the screen", "lock"), ("go to sleep", "sleep"),
                    ("how long to get home", "traffic"), ("what s the nearest pharmacy", "near"),
@@ -192,13 +196,13 @@ with tempfile.TemporaryDirectory() as d:
         if message == "first":
             raise OSError("no audio device")
     q.ring = flaky_ring
-    q.next_disk_check = q.next_call_check = 9e12
+    disk.next_check = callsk.next_check = 9e12
     try:
-        q.background_tick(None, set())
+        q.background_tick()
     except OSError:
         pass
     check("reminders: one failing to ring doesn't lose the other", [r.id for r in q.reminders.items], ["r2"])
-    q.background_tick(None, set())
+    q.background_tick()
     check("reminders: the other rings next, then is gone", (rang, q.reminders.items), (["first", "second"], []))
 
 # Kokoro failing falls back to Piper, then the macOS voice: it always says something.
@@ -239,8 +243,7 @@ check("weather: spoken", said[0].startswith("It's 6 degrees") and said[1].starts
 toml_text = settings.dumps({"assistant": {"name": "Mi\tni", "greeting": "line\u0001 \"quoted\" back\\slash"}})
 check("settings: tabs and control characters still give valid TOML",
       tomllib.loads(toml_text)["assistant"], {"name": "Mi\tni", "greeting": "line\u0001 \"quoted\" back\\slash"})
-from mini import schedule as sched_mod
-from mini.exports import ExportWatcher
+from mini.skills import schedule as sched_mod
 fired_test: set = set()
 check("schedule: a bad 'at' is skipped, not a crash",
       sched_mod.due_entries([{"at": "6pm", "say": "x"}, {"at": "18:00", "say": "y"}],
@@ -272,29 +275,29 @@ real_run = helpers.run
 b = Assistant(load_config(), dry_run=True)
 b.q = object()
 helpers.run = lambda name, *args, **kw: {"call": True, "app": "Zoom"} if name == "calls" else {}
-b.check_call()
+callsk.check(b)
 check("call: one reading isn't a call yet (an app can grab the mic for a moment)", b.in_call, "")
-b.check_call()
+callsk.check(b)
 check("call: noticed on the second reading, shown in status", (b.in_call, b.status()["call"]), ("Zoom", "Zoom"))
 b.ignore_call()
-b.check_call(); b.check_call()
+callsk.check(b); callsk.check(b)
 check("call: 'not in a call' keeps the wake word on while that app holds the mic", b.in_call, "")
 helpers.run = lambda name, *args, **kw: {"call": False, "app": ""}
-b.check_call()
+callsk.check(b)
 check("call: hung up", b.in_call, "")
 helpers.run = lambda name, *args, **kw: {"call": True, "app": "Zoom"}
-b.check_call(); b.check_call()
+callsk.check(b); callsk.check(b)
 check("call: after the app let go of the mic, a new call counts again", b.in_call, "Zoom")
 helpers.run = lambda name, *args, **kw: {"call": False, "app": ""}
-b.check_call()
+callsk.check(b)
 check("call: hung up at once", b.in_call, "")
 def broken(*args, **kw):
     raise RuntimeError("the calls helper couldn't be built")
 helpers.run = broken
-b.check_call()
-check("call: no helper -> no crash, retried later", (b.in_call, b.next_call_check > time.time() + 60), ("", True))
+callsk.check(b)
+check("call: no helper -> no crash, retried later", (b.in_call, callsk.next_check > time.time() + 60), ("", True))
 b.cfg["wake"]["pause_in_calls"] = False
-check("call: setting off -> not watched", b.watch_calls(), False)
+check("call: setting off -> not watched", callsk.watching(b), False)
 helpers.run = real_run
 
 # ── usage: tokens per provider, maps and weather per day, 30 days, estimated cost ──
@@ -308,5 +311,20 @@ today = u["days"][0]
 check("usage: today's tokens, maps and cost", (today["ai"], today["maps"], today["cost"]), ({"deepseek": [2000, 1000]}, 1, 0.004))
 check("usage: keeps 30 days", len(u["days"]), 30)
 check("usage: in /status", "usage" in b.status(), True)
+
+# ── background skills run from tick() ──
+from mini import health
+t = Assistant(load_config(), dry_run=True)
+rung = []
+t.ring = lambda title, message, spoken, sound=True: rung.append(spoken)
+t.cfg["schedule"] = [{"at": datetime.now().strftime("%H:%M"), "say": "stand up"}]
+disk.next_check = callsk.next_check = float("inf")
+t.background_tick(); t.background_tick()
+check("schedule: said once from its tick", rung, ["stand up"])
+disk.free_gb = lambda _: 50
+check("disk: free space in status and Health while on", (t.status()["disk_free_gb"], "Disk" in [c["name"] for c in health.checks(t)]), (50, True))
+t.cfg["features"]["disk"] = False
+check("disk: neither while off", ("disk_free_gb" in t.status(), "Disk" in [c["name"] for c in health.checks(t)]), (False, False))
+disk.free_gb = real_free_gb
 
 finish()

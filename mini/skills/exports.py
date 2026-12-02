@@ -1,4 +1,4 @@
-"""Notices when a render (Premiere, Media Encoder, OBS...) has finished writing a new file.
+"""Exports: "your export is done". Notices when a render (Premiere, Media Encoder, OBS...) has finished writing a new file.
 
 A file counts as done once its size has stopped changing for `settle` seconds. Files that
 already exist at start-up are never announced. Folders may use wildcards, e.g.
@@ -10,6 +10,7 @@ import glob
 import os
 from pathlib import Path
 
+FEATURE = "exports"
 EXTENSIONS = {".mp4", ".mov", ".m4v", ".mxf", ".mkv", ".avi", ".gif", ".wav", ".mp3", ".aac"}
 
 
@@ -56,3 +57,15 @@ class ExportWatcher:
 def spoken_name(p: Path) -> str:
     """'retro_mac-v3.mp4' -> 'retro mac v3'"""
     return " ".join(p.stem.replace("_", " ").replace("-", " ").split())
+
+
+_watcher: ExportWatcher | None = None     # made on the first tick: files there at start-up don't count
+
+
+def tick(a, now: float) -> None:
+    global _watcher
+    if _watcher is None:
+        e = a.cfg.get("exports", {})
+        _watcher = ExportWatcher(e.get("folders", []), e.get("settle_seconds", 10))
+    for f in _watcher.poll(now):
+        a.ring("Export done", f.name, f"Your export {spoken_name(f)} is done.", sound=False)

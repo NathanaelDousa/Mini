@@ -696,7 +696,7 @@
   }
 
   function renderTiles(s) {
-    const [whole, dec] = s.disk_free_gb.toFixed(1).split(".");
+    const [whole, dec] = (s.disk_free_gb ?? 0).toFixed(1).split(".");     // missing: the disk skill is off
     setHTML($("tiles"), s.commands.map(c => {
       const n = c.open.length, k = (c.shortcuts || []).length;
       const val = n ? `${n}<span class="fade"> app${n === 1 ? "" : "s"}</span>`
@@ -707,9 +707,9 @@
         <div><div class="val">${val}</div><small>${esc([...c.open, ...(c.shortcuts || [])].join(", ") || c.say || "Runs your command")}</small></div></button>
         <a class="edit" style="position:absolute;top:14px;right:14px;margin:0" href="#modes/${encodeURIComponent(c.name)}"
            aria-label="Edit ${esc(c.name)} mode">${icon("edit")}</a></div>`;
-    }).join("") + `<a class="tile new" href="#modes/new">${icon("plus")}New mode</a>` + `
+    }).join("") + `<a class="tile new" href="#modes/new">${icon("plus")}New mode</a>` + (s.disk_free_gb == null ? "" : `
       <div class="tile extra"><div class="head"><h3>Disk</h3>${icon("disk")}</div>
-        <div><div class="val">${whole}<span class="fade">.${dec} GB</span></div><small>free right now</small></div></div>
+        <div><div class="val">${whole}<span class="fade">.${dec} GB</span></div><small>free right now</small></div></div>`) + `
       <div class="tile extra"><div class="head"><h3>Volume</h3>${icon("sound")}</div>
         <div class="vol"><button data-do="volume down" aria-label="Volume down">${icon("minus")}</button>
           <button data-do="mute" aria-label="Mute">${icon("mute")}</button>

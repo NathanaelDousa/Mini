@@ -36,9 +36,7 @@ from .clap import ClapDetector
 from .commands import HELP, OPEN_ENDED, Intent, normalize, parse
 from .reminders import ReminderStore, describe, parse_reminder
 from . import ai, helpers, kokoro, maps, menus, server, settings, skills
-from .exports import ExportWatcher, spoken_name
 from .skills import memory, news
-from .schedule import due_entries
 from .voice import BLOCK, RATE, Voice
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,10 +56,6 @@ TALK_KEEP = 6            # messages kept word for word (three back-and-forths)
 TALK_CHARS = 1200        # ...and at most this many characters of them
 TALK_SUMMARY = 300       # older questions folded into one line of at most this many characters
 TALK_IDLE = 120          # seconds without a turn before the conversation is forgotten
-# Finder's "available" space for the path in argv (JavaScript for Automation: no extra package)
-FINDER_FREE = ('function run(argv) { ObjC.import("Foundation"); var v = Ref(); '
-               '$.NSURL.fileURLWithPath(argv[0]).getResourceValueForKeyError(v, '
-               '$.NSURLVolumeAvailableCapacityForImportantUsageKey, null); return v[0].js }')
 ANSWER_LENGTH = {"short": ("one short sentence", 200, 100),      # [ai] answer_length: (told, max tokens, in a conversation)
                  "normal": ("at most two short sentences", 300, 150),
                  "detailed": ("up to five sentences", 600, 400)}
@@ -136,7 +130,6 @@ class Assistant:
         self.detector: ClapDetector | None = None
         self.muted_by_goodnight = False
         self.ai_question: tuple[str, str, float] | None = None   # (what you said, what the AI asked, when)
-        self._disk, self.disk_low = (0.0, 0.0), False         # free_gb() cache; last disk check was low
         self.last_answer: tuple[str, str, float] | None = None   # (what you said, what the AI answered, when)
         # The conversation in progress: {"history": [...], "summary": str, "last": time}. Memory only.
         self.talk: dict | None = None
@@ -277,7 +270,6 @@ class Assistant:
             "owner": a.get("owner", ""),
             "not_understood": a["not_understood"],
             "mic": self.mic_name,
-            "disk_free_gb": self.free_gb(),
             "activity": self.last_24h(),
             "commands": [{"name": n, "say": c.get("say", ""), "open": c.get("open", []),
                           "shortcuts": c.get("shortcuts", [])} for n, c in self.commands.items()],
@@ -917,7 +909,7 @@ class Assistant:
 
     def start_background(self) -> None:
         """Time-based checks and the HTTP endpoint, if their features are on."""
-        if any(self.on(f) for f in ("reminders", "schedule", "exports", "disk", "wake")) or self.skills_on("tick"):
+        if self.on("reminders") or self.skills_on("tick"):
             threading.Thread(target=self.background_loop, daemon=True).start()
         if self.on("http"):
             h = self.cfg.get("http", {})
@@ -971,23 +963,18 @@ class Assistant:
         return start <= t < end if start <= end else (t >= start or t < end)
 
     def background_loop(self) -> None:
-        """One light thread for everything time-based: reminders, schedule, exports, disk space."""
-        exports = None
-        if self.on("exports"):
-            e = self.cfg.get("exports", {})
-            exports = ExportWatcher(e.get("folders", []), e.get("settle_seconds", 10))
-        fired: set = set()
-        self.next_disk_check = self.next_call_check = 0.0
+        """One light thread for everything time-based: reminders, and the skills' tick() (schedule,
+        exports, disk, calls)."""
         while True:
             try:
-                self.background_tick(exports, fired)
-            except Exception:                  # one bad export folder or schedule entry must not stop reminders
+                self.background_tick()
+            except Exception:                  # one bad reminder must not stop the others
                 import traceback
                 traceback.print_exc()
             time.sleep(1)
 
-    def background_tick(self, exports, fired: set) -> None:
-        """One second of the background thread: reminders, schedule, exports, disk."""
+    def background_tick(self) -> None:
+        """One second of the background thread."""
         now = time.time()
         if self.on("reminders"):
             for r in self.reminders.due():
@@ -995,21 +982,6 @@ class Assistant:
                     self.ring("Reminder", r.message, f"Reminder: {r.message}")
                 finally:                         # rung (or failed: its notification went first): never twice
                     self.reminders.remove(r.id)
-        if self.on("schedule"):
-            for e in due_entries(self.cfg.get("schedule", []), datetime.now(), fired):
-                if e.get("say"):
-                    self.ring("Mini", e["say"], e["say"])
-                if e.get("do"):
-                    self.handle(e["do"])
-        if exports:
-            for f in exports.poll(now):
-                self.ring("Export done", f.name, f"Your export {spoken_name(f)} is done.", sound=False)
-        if self.watch_calls() and now >= self.next_call_check:
-            self.next_call_check = now + 3
-            self.check_call()
-        if self.on("disk") and now >= self.next_disk_check:
-            self.next_disk_check = now + 600
-            self.check_disk()
         for s in self.skills_on("tick"):
             try:
                 s.tick(self, now)
@@ -1017,65 +989,12 @@ class Assistant:
                 import traceback
                 traceback.print_exc()
 
-    # ── calls ──
-    def watch_calls(self) -> bool:
-        return self.on("wake") and self.q is not None and self.cfg.get("wake", {}).get("pause_in_calls", True)
-
-    def check_call(self) -> None:
-        """A call app using the mic (ui/Calls.swift): the wake word rests until it hangs up, so
-        talk in a call can't wake Mini. Claps and reminders keep working."""
-        try:
-            app = helpers.run("calls", timeout=5)["app"]
-        except (RuntimeError, OSError, subprocess.TimeoutExpired, KeyError, TypeError) as e:
-            print(f"  (call check: {e})")
-            self.next_call_check = time.time() + 300     # e.g. no Xcode tools: don't retry every 3 s
-            return
-        if not app:
-            self.call_ignored = ""                        # it let go of the mic: a next call counts again
-        if app == self.call_ignored:                      # you said you're not in a call (menu bar)
-            app = ""
-        # Into a call only after two readings in a row (an app can grab the mic for a moment); out at once
-        seen, self.call_seen = self.call_seen, app
-        if app and app != seen:
-            return
-        if app != self.in_call:
-            print(f"📞 in a call ({app}): wake word paused" if app else "📞 call ended: wake word on")
-            self.in_call = app
-
     def ignore_call(self) -> None:
         """"Not in a call" (menu bar): e.g. WhatsApp keeping the mic open with no call. Until that
         app lets go of the mic, it doesn't pause the wake word."""
         if self.in_call:
             print(f"📞 not a call ({self.in_call}): wake word on")
             self.call_ignored, self.in_call = self.in_call, ""
-
-    # ── disk space ──
-    def free_gb(self) -> float:
-        """Free space in GB (one decimal), as Finder counts it: including what macOS can clear by itself
-        (caches, snapshots). Python's own number is a few GB lower. Cached a minute: the panel polls."""
-        if time.time() - self._disk[0] < 60:
-            return self._disk[1]
-        path = os.path.expanduser(self.cfg.get("disk", {}).get("path", "/"))
-        try:
-            out = subprocess.run(["osascript", "-l", "JavaScript", "-e", FINDER_FREE, path],
-                                 capture_output=True, text=True, timeout=5).stdout
-            free = float(out) / 10**9
-        except (OSError, ValueError, subprocess.TimeoutExpired):     # not a Mac, or osascript failed
-            free = shutil.disk_usage(path).free / 10**9
-        self._disk = (time.time(), round(free, 1))
-        return self._disk[1]
-
-    def check_disk(self) -> None:
-        """Warn at most once a day when free space is below warn_gb (remembered across restarts)."""
-        warn = self.cfg.get("disk", {}).get("warn_gb", 20)
-        free = self.free_gb()
-        today = datetime.now().date().isoformat()
-        was_low, self.disk_low = self.disk_low, free < warn      # two low readings (10 minutes apart): not a dip
-        if was_low and free < warn and self.state.get("disk_warned_on") != today:
-            self.save_state(disk_warned_on=today)
-            self.ring("Disk almost full", f"{free:g} GB free", f"Heads up: only {free:g} gigabytes free.", sound=False)
-        elif free >= warn + 5 and self.state.get("disk_warned_on"):
-            self.save_state(disk_warned_on="")      # space came back: warn again next time it drops
 
     # ── usage: AI tokens, Apple Maps and weather requests per day (state.json, 30 days) ──
     def count(self, kind: str, provider: str = "", tokens: tuple[int, int] = (0, 0)) -> None:

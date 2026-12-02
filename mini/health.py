@@ -79,9 +79,6 @@ def checks(a) -> list[dict]:
         ["xcrun", "--find", "swiftc"], capture_output=True).returncode == 0
     out.append(item("Xcode tools", swift, "for Maps, menus, windows and call detection" if swift else "missing",
                     "In Terminal: xcode-select --install"))
-    free = a.free_gb()
-    warn = a.cfg.get("disk", {}).get("warn_gb", 20)
-    out.append(item("Disk", free >= warn, f"{free:g} GB free", "Free up some space (exports and caches add up)."))
     for s in a.skills_on("health"):
         out += s.health(a)
     out.append(item("Autostart", AGENT.exists() or None, "starts at login" if AGENT.exists() else "off",
