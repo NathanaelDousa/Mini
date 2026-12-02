@@ -57,10 +57,6 @@ ANSWER_LENGTH = {"short": ("one short sentence", 200, 100),      # [ai] answer_l
                  "normal": ("at most two short sentences", 300, 150),
                  "detailed": ("up to five sentences", 600, 400)}
 TALK_END = {"thanks", "thank you", "thanks mini", "thank you mini", "stop", "that s all thanks"}
-# One way to say each command, for the AI (every variant would cost tokens for nothing).
-# Never goodnight: the AI may not run it.
-AI_COMMANDS = ", ".join(["save, undo, new tab",
-                         *(s.AI for s in skills.SKILLS if s.AI)])
 # Commands whose text can be any words, so the audio is re-read without the command vocabulary.
 FREE_TEXT = {"ask", "menu", "shortcut", *(a for s in skills.SKILLS for a in s.FREE_TEXT)}
 # Never run by the AI, and never sent to it first (AI mode "always").
@@ -708,9 +704,14 @@ class Assistant:
                 "Only if you really can't tell what they want, ask one short question back, ending "
                 "with a question mark (the user can answer it). If the words are garbled or clearly not meant for you (background talk, TV), "
                 "leave both empty.\n\n"
-                f"Commands: {AI_COMMANDS}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>.\n"
+                f"Commands: {self.ai_commands()}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>.\n"
                 f"Apps: {', '.join(relevant(text, self.apps.apps, 12))}." + self.ai_app_context(text)
                 + self.personal(text))
+
+    def ai_commands(self) -> str:
+        """One way to say each command, for the AI (every variant would cost tokens for nothing): Mini's
+        own and those of the skills that are on. Never goodnight: the AI may not run it."""
+        return ", ".join(["save, undo, new tab", *(s.AI for s in self.skills_on("AI"))])
 
     def personal(self, text: str = "") -> str:
         """What the AI should know about you and what just happened, so "close it" and "what
@@ -1050,8 +1051,8 @@ class Assistant:
             listen = self.cfg["listen"]
             self.voice = Voice(ROOT / listen["model_path"], self.wake_phrase, listen["max_seconds"], q,
                                self.apps.spoken_names(), self.phrases, listen.get("use_grammar", True),
-                               use_wake,
-                               [f"{s} {normalize(n)}" for n in self.shortcuts for s in ("run", "shortcut", "run shortcut")])
+                               use_wake, [p for s in self.skills_on("PHRASES") for p in s.PHRASES]
+                               + [f"{s} {normalize(n)}" for n in self.shortcuts for s in ("run", "shortcut", "run shortcut")])
         if self.voice:
             self.voice.min_conf = self.cfg.get("wake", {}).get("min_confidence", 0.9)
             self.voice.apple = self.cfg["listen"].get("free_speech") == "apple"

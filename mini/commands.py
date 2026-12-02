@@ -44,8 +44,9 @@ MODE_PREFIX = re.compile(r"^(let s |lets )?(go (in)?to|switch (in)?to|turn on|ac
 
 
 def grammar_phrases(app_names: list[str], custom: list[str], extra: list[str] = ()) -> list[str]:
-    """Every sentence the grammar allows: fixed commands, open/close per app, your commands."""
-    out = list(FIXED_PHRASES) + list(custom) + list(extra)
+    """Every sentence the grammar allows: Mini's own commands, open/close per app, your commands, and
+    `extra` (the phrases of the skills that are on, your shortcuts)."""
+    out = list(CORE_PHRASES) + list(custom) + list(extra)
     for name in app_names:
         out += [name, f"open {name}", f"open the {name}", f"launch {name}", f"start {name}",
                 f"close {name}", f"quit {name}", f"and {name}"]      # "close photoshop and spotify"
@@ -229,6 +230,7 @@ for _s in SKILLS:
 SKILLS = sorted((s for s in SKILLS if s.installed()), key=lambda s: s.ORDER)   # not installed: as if it weren't there
 _names = {s.__name__.rsplit(".", 1)[1] for s in SKILLS}
 SKILLS = [s for s in SKILLS if set(s.MODULE.get("needs", [])) <= _names]     # weather needs maps
+CORE_PHRASES = list(FIXED_PHRASES)                   # the grammar gets skills' phrases only while they're on
 FIXED_PHRASES += [p for s in SKILLS for p in s.PHRASES]
 OPEN_ENDED += tuple(start for s in SKILLS for start in s.STARTS)
 HELP.update({s.FEATURE: s.HELP for s in SKILLS if s.HELP})

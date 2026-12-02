@@ -17,7 +17,7 @@ for text, action, target in [
     check(f"parse {text!r}", (i.action, i.target), (action, target))
 
 # Every phrase the speech grammar allows must parse to a real command (not the "open" fallback).
-PH = grammar_phrases([], list(PHRASES))
+PH = grammar_phrases([], list(PHRASES), [p for s in skills.SKILLS for p in s.PHRASES])
 check("every fixed grammar phrase parses",
       [p for p in PH if "[unk]" not in p and p not in ("and", "then", "and then", "also")   # glue between commands
        and parse(p, PHRASES).action in ("open", "unknown") and parse(p, PHRASES).target != "it"], [])
@@ -101,7 +101,8 @@ for s in skills.SKILLS:
 from mini import commands, health
 check("skills: optional parts filled in", all(hasattr(s, k) for s in skills.SKILLS for k in commands.OPTIONAL), True)
 ticks = []
-fake = SimpleNamespace(FEATURE="fake", tick=lambda a, now: ticks.append(now), prompt=lambda a, text: "\nFAKE " + text,
+fake = SimpleNamespace(**commands.OPTIONAL)
+vars(fake).update(FEATURE="fake", tick=lambda a, now: ticks.append(now), prompt=lambda a, text: "\nFAKE " + text,
                        status=lambda a: {"fake": 1}, health=lambda a: [health.item("Fake", True, "fine")])
 skills_before = list(commands.SKILLS)
 commands.SKILLS.append(fake)
@@ -114,5 +115,11 @@ b.cfg["features"]["fake"] = False
 ticks.clear(); b.background_tick()
 check("hooks: nothing while the feature is off", (ticks, "fake" in b.status(), "FAKE" in b.ai_prompt("hi")), ([], False, False))
 commands.SKILLS[:] = skills_before
+
+# A skill that's off adds nothing: no grammar sentences, no AI words.
+off = Assistant(load_config(), dry_run=True)
+off.cfg["features"]["weather"] = False
+check("off skill: not in the AI's command list", ("what's the weather" in off.ai_prompt("x"), "what time is it" in off.ai_prompt("x")), (False, True))
+check("off skill: not in the grammar", "will it rain" in grammar_phrases([], [], [p for s in off.skills_on("PHRASES") for p in s.PHRASES]), False)
 
 finish()
