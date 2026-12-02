@@ -35,8 +35,9 @@ into Terminal.
    ```bash
    cd ~/Mini && ./install.sh
    ```
-   This downloads the speech model (~40 MB) and a voice (~100 MB). Choose the menu bar app when
-   asked (or use `./install.sh --ui` / `./install.sh --terminal` to choose upfront).
+   This downloads the speech model (~40 MB) and a voice (~100 MB), asking before each download.
+   Choose the menu bar app and the features you want when asked (or upfront:
+   `./install.sh --ui --features reminders,weather,maps,news`; the rest are off, and nothing is asked).
 5. **Start it:**
    ```bash
    ./run.sh

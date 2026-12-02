@@ -1,14 +1,39 @@
 #!/bin/bash
 # Mini installer for macOS (Apple Silicon). Run once:
-#   ./install.sh [--terminal | --ui] [--kokoro] [--claude]
+#   ./install.sh [--terminal | --ui] [--kokoro] [--claude] [--features news,maps,...] [--yes]
+# Without --features it asks which features you want (a checklist from mini/skills/*/module.toml).
+# With --features (or --yes, or from a script) it asks nothing, downloads included.
 set -e
 cd "$(dirname "$0")"
 
 # Download $1 to $2. -f: a 404 or server error fails (instead of saving the error page as the model),
-# and the file only gets its real name once it's complete, so a broken download is retried next run.
+# and the file only gets its real name once it's complete (and its checksum, $3, matches if given),
+# so a broken download is retried next run.
 fetch() {
   curl -fL --retry 2 -o "$2.part" "$1"
+  if [ -n "$3" ] && ! echo "$3  $2.part" | shasum -a 256 -c - >/dev/null; then
+    rm -f "$2.part"; echo "  $2: the download doesn't match its checksum, so it wasn't kept."; return 1
+  fi
   mv "$2.part" "$2"
+}
+
+# --features a,b or --features=a,b: which features to turn on (the rest off), without asking.
+FEATURES=""
+ARGS=("$@")
+for i in "${!ARGS[@]}"; do
+  case "${ARGS[$i]}" in
+    --features=*) FEATURES="--features=${ARGS[$i]#--features=}" ;;
+    --features) FEATURES="--features=${ARGS[$((i + 1))]}" ;;
+  esac
+done
+# Ask before each download, unless told not to (or there's no one to ask).
+ASK=no
+[ -t 0 ] && [ -z "$FEATURES" ] && [[ " $* " != *" --yes "* ]] && ASK=yes
+# ok_to_download "what (size)" "host": yes unless you say no.
+ok_to_download() {
+  [ "$ASK" = no ] && return 0
+  read -r -p "  Download $1 from $2? [Y/n] " answer </dev/tty
+  [[ ! "$answer" =~ ^[nN] ]]
 }
 
 # Terminal only, or with the UI (menu bar icon + web panel)? Asked once, unless a flag says it.
@@ -41,7 +66,8 @@ python3 -m venv .venv
 
 MODEL=vosk-model-small-en-us-0.15
 if [ ! -d "models/$MODEL" ]; then
-  echo "▶ Downloading speech model (~40 MB)..."
+  echo "▶ Mini needs the small speech model to hear you."
+  ok_to_download "the speech model (~40 MB)" "alphacephei.com" || { echo "  Mini can't listen without it. Run ./install.sh again when you're ready."; exit 1; }
   mkdir -p models
   fetch "https://alphacephei.com/vosk/models/$MODEL.zip" "models/$MODEL.zip"
   unzip -q "models/$MODEL.zip" -d models && rm "models/$MODEL.zip"
@@ -49,7 +75,8 @@ fi
 
 # Natural Piper voice, on by default (skip with --no-piper). Other voices: https://rhasspy.github.io/piper-samples
 PIPER_VOICE=en_US-lessac-medium
-if [[ " $* " != *" --no-piper "* ]] && [ ! -f "models/piper/$PIPER_VOICE.onnx" ]; then
+if [[ " $* " != *" --no-piper "* ]] && [ ! -f "models/piper/$PIPER_VOICE.onnx" ] \
+   && ok_to_download "the natural Piper voice (~100 MB; without it Mini uses the macOS voice)" "huggingface.co"; then
   echo "▶ Installing the Piper voice (~100 MB)..."
   ./.venv/bin/pip install piper-tts -q
   mkdir -p models/piper
@@ -59,7 +86,8 @@ if [[ " $* " != *" --no-piper "* ]] && [ ! -f "models/piper/$PIPER_VOICE.onnx" ]
 fi
 
 # Optional: Kokoro, the realistic voice (~120 MB; heavier than Piper, chosen in Settings > Voice).
-if [[ " $* " == *" --kokoro "* ]] && [ ! -f "models/kokoro/voices-v1.0.bin" ]; then
+if [[ " $* " == *" --kokoro "* ]] && [ ! -f "models/kokoro/voices-v1.0.bin" ] \
+   && ok_to_download "Kokoro, the realistic voice (~120 MB)" "github.com"; then
   echo "▶ Installing Kokoro, the realistic voice (~120 MB)..."
   ./.venv/bin/pip install kokoro-onnx -q
   mkdir -p models/kokoro
@@ -73,6 +101,18 @@ if [[ " $* " == *" --claude "* ]]; then
   echo "▶ Installing the Anthropic SDK for Claude..."
   ./.venv/bin/pip install anthropic -q
 fi
+
+# Features: a checklist from each skill's module.toml (or --features), saved to config.local.toml.
+# Then what the chosen ones need: Python packages, and downloads (each asked about first).
+./.venv/bin/python -m mini.installer choose $FEATURES
+while read -r kind a b c d; do
+  if [ "$kind" = pip ]; then
+    ./.venv/bin/pip install -q "$a"
+  elif [ "$kind" = get ] && [ ! -f "$b" ] && ok_to_download "$d" "$(echo "$c" | awk -F/ '{print $3}')"; then
+    mkdir -p "$(dirname "$b")"
+    fetch "$c" "$b" "$a"
+  fi
+done < <(./.venv/bin/python -m mini.installer plan)
 
 chmod +x run.sh autostart.sh ui/build.sh
 if [ "$UI" = yes ]; then

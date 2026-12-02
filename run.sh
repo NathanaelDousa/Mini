@@ -6,6 +6,9 @@ if [ "$1" = "--update" ]; then
   set -e
   git pull --ff-only
   ./.venv/bin/pip install -q -r requirements.txt
+  # The Python packages the features that are on need (their module.toml); downloads: ./install.sh
+  pkgs=$(./.venv/bin/python -m mini.installer plan | awk '$1 == "pip" {print $2}')
+  [ -z "$pkgs" ] || ./.venv/bin/pip install -q $pkgs
   # (Transcribe rebuilds itself when used: a rebuild makes macOS ask for its permission again.)
   for src in ui/Maps.swift ui/Menus.swift ui/Windows.swift ui/Calls.swift; do
     name=$(basename "$src" .swift | tr '[:upper:]' '[:lower:]')

@@ -4,7 +4,7 @@
   mini/skills/news/
     module.toml      what the installer reads, no Python needed:
                        name, label, about, default (on in a fresh install), online,
-                       pip = [packages], models = [{url, sha256, to}], helpers = [Swift helpers],
+                       pip = [packages], models = [{url, sha256, to, size}], helpers = [Swift helpers],
                        permissions = [shown before install], needs = [other skills]
     __init__.py      the code: the parts below
     test_news.py     its checks (tests/test_all.py finds them)
