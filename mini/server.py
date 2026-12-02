@@ -35,7 +35,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import ai, health, skills
+from . import ai, health, settings, skills
 
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 PANEL = Path(__file__).with_name("panel.html")
@@ -90,7 +90,8 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
             elif path == "/models":
                 if not self.refused():
                     query = urllib.parse.parse_qs(self.path.partition("?")[2])
-                    self.reply(200, {"models": ai.models(app.cfg.get("ai", {}), query.get("provider", [""])[0])})
+                    provider = query.get("provider", [""])[0] if app.on("ai") and "ai" in settings.FEATURES else ""
+                    self.reply(200, {"models": ai.models(app.cfg.get("ai", {}), provider)})   # AI off: none asked
             elif path == "/modules":
                 if not self.refused():
                     self.reply(200, {"modules": app.modules()})

@@ -4,3 +4,4 @@ about = "Anthropic's AI for questions (needs an API key; sends what you ask onli
 default = false
 online = true
 pip = ["anthropic"]
+needs = ["ai"]

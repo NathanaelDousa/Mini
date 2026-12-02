@@ -3,3 +3,4 @@ label = "AI choice"
 about = "Pick the AI and its model by voice: \"use deepseek pro\", \"which AI are you using\""
 default = true
 online = false
+needs = ["ai"]

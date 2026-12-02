@@ -39,6 +39,13 @@ Optional (commands.OPTIONAL fills in what's left out). The functions only run wh
                                      Tried by ORDER, before the AI gets words Mini doesn't know
   grammar(a) -> list                 grammar sentences known at start-up (your shortcuts' names)
   grammar_now(a) -> list             grammar sentences for the next command only (the front app's menus)
+  first(a, text, intent) -> bool     before Mini's own rules (the AI: conversation mode, AI mode "always").
+                                     True: handled. a.from_ai: the AI's pick; set a.ai_tried if you asked it
+  unknown(a, text, intent) -> bool   words no rule or fallback claimed, and a "yes" with nothing to confirm
+                                     (the AI: its question or offer). True: handled; False: "I can't find ..."
+The AI module (mini/skills/ai) also sets the follow-up window: a.ai_question (it asked something back:
+listen for the answer), a.last_answer (listen [listen] answer_seconds for a follow-up) and a.talk (a
+conversation: keep listening). Without it, nothing is sent anywhere and Mini is fully offline.
 A skill that asked something ("Which one?") sets a.asking = (answer(intent) -> handled?, time.time()):
 the next sentence goes there first. a.from_ai: the command being handled is the AI's pick.
 
