@@ -449,7 +449,7 @@
           <label class="field"><span>Your name</span><input id="sOwner" maxlength="40" placeholder="Your first name"></label>
           <label class="field"><span>Assistant's name</span><input id="sName" maxlength="30" required></label>
         </section>
-        <section class="card" aria-labelledby="memTitle">
+        <section class="card" aria-labelledby="memTitle" data-module="memory">
           <h2 id="memTitle">Memory</h2>
           <p class="note">What Mini remembers about you, so answers fit you. Say “remember that…” or add it here.
             It's stored on this Mac and sent along with AI questions.</p>
@@ -499,17 +499,18 @@
           <label class="field"><span>Triple clap</span><select id="sTriple"></select></label>
           <label class="field"><span>How loud a clap must be</span><select id="sClapSens"></select></label>
         </section>
-        <section class="card">
+        <section class="card" data-module="maps">
           <h2>Places</h2><p class="note">For “how's the traffic to work” and “nearest supermarket”. Apple Maps, no key; suggestions come from Apple while you type, and the addresses go to Apple when you ask.</p>
           <label class="field"><span>Home address</span><input id="sHome" maxlength="150" placeholder="Start typing your address…" list="homeList" autocomplete="off"></label>
           <datalist id="homeList"></datalist>
           <label class="field"><span>Work address</span><input id="sWork" maxlength="150" placeholder="Start typing, or a company name…" list="workList" autocomplete="off"></label>
           <datalist id="workList"></datalist>
         </section>
-        <section class="card">
+        <section class="card" data-module="news">
           <h2>News</h2><p class="note">RSS feeds, one per line: a name, a space, the feed's address. The first is “the news”; “tech news” reads the one called tech; “news about Apple” searches them all.</p>
           <label class="field"><span>Feeds</span><textarea id="sNews" rows="5" placeholder="tech https://www.theverge.com/rss/index.xml"></textarea></label>
         </section>
+        <div id="sModules" style="display:contents"></div>
         <section class="card">
           <h2>Quiet hours</h2><p class="note">Reminders, finished exports and warnings arrive as a notification only: not spoken, and the screen stays off. “Hey mini” and claps still work. Leave empty for off.</p>
           <div class="inline"><label class="field"><span>From</span><input type="time" id="sQuietFrom"></label>
@@ -848,9 +849,12 @@
   window.addEventListener("hashchange", route);
 
   // ── settings data + saving ──
-  let conf = null;
+  let conf = null, mods = [];
   async function loadSettings() {
-    try { conf = await (await fetch("/settings", { headers })).json(); } catch { conf = null; }
+    try {
+      [conf, mods] = await Promise.all([fetch("/settings", { headers }).then(r => r.json()),
+                                        fetch("/modules", { headers }).then(r => r.json()).then(j => j.modules)]);
+    } catch { conf = null; }
   }
   async function save(body, msgEl) {
     msgEl.textContent = "Saving…"; msgEl.classList.remove("bad");
@@ -1023,8 +1027,9 @@
     $("sReplies").value = (v.assistant.replies || []).join("\n");
     $("sReplies").previousElementSibling.textContent =
       `What ${v.assistant.name} says when you only say the wake phrase (one per line, picked at random; {owner} = your name)`;
-    $("sHome").value = v.places.home || ""; $("sWork").value = v.places.work || "";
-    $("sNews").value = (v.news.feeds || []).join("\n");
+    $("sHome").value = v.places?.home || ""; $("sWork").value = v.places?.work || "";
+    $("sNews").value = (v.news?.feeds || []).join("\n");
+    moduleCards();
     const dev = v.listen.device || "", match = o.mics.find(m => dev && m.toLowerCase().includes(dev.toLowerCase())) || dev;
     options($("sMic"), [["", "The Mac's default input"], ...o.mics.map(m => [m, m]), ...(match && !o.mics.includes(match) ? [[match, match]] : [])], match);
     const modes = Object.keys(conf.commands).map(n => [`${n} mode`, `${cap(n)} mode`]);
@@ -1032,7 +1037,7 @@
     options($("sDouble"), clapChoices, v.clap.double ?? "wake");
     options($("sTriple"), clapChoices, v.clap.triple ?? "");
     const labels = { ...conf.labels, ...FEATURE_LABELS };
-    $("sFeatures").innerHTML = '<div class="switches">' + Object.entries(labels).filter(([k]) => k !== "ai").map(([k, [t, d]]) =>
+    $("sFeatures").innerHTML = '<div class="switches">' + Object.entries(labels).filter(([k]) => k !== "ai" && k in v.features).map(([k, [t, d]]) =>
       `<label class="switch"><span><b>${t}</b><small>${d}</small></span><input type="checkbox" data-f="${k}" ${v.features[k] ? "checked" : ""}></label>`).join("") + "</div>";
     $("sAi").checked = v.features.ai;
     $("sAiMode").value = v.ai.mode || "fallback";
@@ -1049,6 +1054,11 @@
     saved.wake.pause_in_calls = v.wake.pause_in_calls ?? true;
     saved.ai.mode = v.ai.mode || "fallback";
     saved.ai.answer_length = v.ai.answer_length || "normal";
+    // ponytail: a module setting that isn't in any config shows as empty/off, and counts as unchanged until edited
+    document.querySelectorAll("[data-g]").forEach(x => {
+      const [g, k] = x.dataset.g.split("."), f = formValues();
+      if (saved[g]?.[k] == null) (saved[g] ||= {})[k] = f[g][k];
+    });
     dirty();
   }
   // Save is only on when something differs from what was loaded; the macOS voice only shows when it's used.
@@ -1132,6 +1142,23 @@
       const eff = row.querySelector("[data-effort]"); if (eff) conf.values.ai.claude.effort = eff.value;
     });
   }
+  // Module cards: the hand-made ones (Memory, Places, News) show only when their module is installed;
+  // any other module with settings gets a card drawn from its setting kinds (GET /modules).
+  const has = name => mods.some(m => m.name === name);
+  function moduleCards() {
+    document.querySelectorAll("[data-module]").forEach(c => c.hidden = !has(c.dataset.module));
+    const field = (g, k, kind, val) => {
+      const id = `data-g="${g}.${k}" aria-label="${esc(k)}"`;
+      if (kind === "switch") return `<label class="switch"><span><b>${esc(cap(k))}</b></span><input type="checkbox" ${id} ${val ? "checked" : ""}></label>`;
+      const input = Array.isArray(kind) ? `<select ${id}>${kind.map(c => `<option ${c === val ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>`
+        : kind === "lines" ? `<textarea rows="4" ${id}>${esc((val || []).join("\n"))}</textarea>`
+        : `<input ${kind === "number" ? 'type="number" min="0" max="400"' : 'maxlength="200"'} ${id} value="${esc(val ?? "")}">`;
+      return `<label class="field"><span>${esc(cap(k))}</span>${input}</label>`;
+    };
+    $("sModules").innerHTML = mods.filter(m => Object.keys(m.settings).length && !document.querySelector(`[data-module="${m.name}"]`))
+      .map(m => `<section class="card"><h2>${esc(m.label)}</h2><p class="note">${esc(m.about)}</p>${Object.entries(m.kinds).map(([g, ks]) =>
+        Object.entries(ks).map(([k, kind]) => field(g, k, kind, m.settings[g][k])).join("")).join("")}</section>`).join("");
+  }
   // Places: Apple Maps suggests addresses while you type (after a short pause), near the other address.
   let suggestTimer;
   for (const [field, list, other] of [["sHome", "homeList", "sWork"], ["sWork", "workList", "sHome"]]) {
@@ -1162,13 +1189,18 @@
                    replies: $("sReplies").value.split("\n").map(l => l.trim()).filter(Boolean) },
       wake: { phrase: $("sWake").value.trim().toLowerCase(), pause_in_calls: $("sCalls").checked, min_confidence: +$("sWakeSens").value },
       quiet: { from: $("sQuietFrom").value, to: $("sQuietTo").value },
-      places: { home: $("sHome").value.trim(), work: $("sWork").value.trim() },
-      news: { feeds: $("sNews").value.split("\n").map(l => l.trim()).filter(Boolean) },
+      ...(has("maps") && { places: { home: $("sHome").value.trim(), work: $("sWork").value.trim() } }),
+      ...(has("news") && { news: { feeds: $("sNews").value.split("\n").map(l => l.trim()).filter(Boolean) } }),
       listen: { device: $("sMic").value, more_seconds: +$("sMore").value, answer_seconds: +$("sAnswer").value,
                 free_speech: $("sFree").value, cut_in: $("sCutIn").checked, push_to_talk: $("sPtt").value.trim().toLowerCase() },
       clap: { double: $("sDouble").value, triple: $("sTriple").value, threshold: +$("sClapSens").value },
       features, ai,
     };
+    document.querySelectorAll("[data-g]").forEach(x => {          // the drawn module cards
+      const [g, k] = x.dataset.g.split(".");
+      (form[g] ||= {})[k] = x.type === "checkbox" ? x.checked : x.type === "number" ? +x.value
+        : x.tagName === "TEXTAREA" ? x.value.split("\n").map(l => l.trim()).filter(Boolean) : x.value.trim();
+    });
     return form;
   }
   $("settingsForm").onsubmit = e => {
@@ -1243,7 +1275,7 @@
 
   // ── memory ──
   function renderMemory(facts) {
-    if (facts == null) {           // null or missing: the memory skill is off $("memList").innerHTML = '<span class="msg">Memory is off (Settings → Features).</span>'; return; }
+    if (facts == null) { $("memList").innerHTML = '<span class="msg">Memory is off (Settings → Features).</span>'; return; }   // null or missing: off
     if (document.activeElement?.closest("#memList")) return;    // don't move focus while you're in it
     $("memList").innerHTML = facts.length ? facts.map(f => `<span class="chip">${esc(f)}
       <button type="button" data-forget-fact="${esc(f)}" aria-label="Forget: ${esc(f)}">${icon("x")}</button></span>`).join("")

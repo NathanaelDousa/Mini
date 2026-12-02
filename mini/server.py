@@ -15,6 +15,7 @@
   POST /call {"ignore": true}   "not in a call": the wake word comes back on (until that app lets go of the mic)
   POST /suggest {"q": "damrak 1", "near": "..."}  -> ["Damrak 1, Amsterdam, Netherlands", …] (Apple Maps)
   GET  /commands  everything you can say, per feature (the panel's Commands page)
+  GET  /modules   the installed skills: [{"name", "feature", "on", "label", "about", "settings", "kinds"}]
   GET  /health    [{"name": "Microphone", "ok": true, "detail": "...", "fix": "...", "open": "..."}, ...]
   GET  /setup     live mic level, the last loud sound (clap or not) and the last wake phrase heard
   POST /open {"url": "x-apple.systempreferences:..."}  -> opens that System Settings pane
@@ -84,6 +85,9 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
             elif path == "/settings":
                 if not self.refused():
                     self.reply(200, app.settings())
+            elif path == "/modules":
+                if not self.refused():
+                    self.reply(200, {"modules": app.modules()})
             elif path == "/commands":
                 if not self.refused():
                     self.reply(200, {"features": app.command_list()})

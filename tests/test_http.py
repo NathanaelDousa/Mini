@@ -65,4 +65,24 @@ try:
 except SystemExit:
     check("http: open to network without token is refused", "refused", "refused")
 
+srv = server.start(Assistant(load_config(), dry_run=True), port=0)
+code, body = get(srv.server_address[1], "/modules")
+mods = {m["name"]: m for m in json.loads(body)["modules"]} if code == 200 else {}
+check("http: GET /modules lists each skill with its settings", (code, mods.get("news", {}).get("kinds"), "maps" in mods),
+      (200, {"news": {"feeds": "lines"}}, True))
+check("settings: kinds for the panel", [settings.kind(r) for r in (str, int, bool, [str], ("a", "b"), settings.CLOCK)],
+      ["text", "number", "switch", "lines", ["a", "b"], "text"])
+srv.shutdown()
+
+# The panel's script must at least parse (checked with Node when it's installed, e.g. on CI).
+import re, shutil, subprocess
+if shutil.which("node"):
+    js = re.findall(r"<script[^>]*>(.*?)</script>", server.PANEL.read_text(), re.S)
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+        f.write("\n".join(js))
+    out = subprocess.run(["node", "--check", f.name], capture_output=True, text=True)
+    check("panel: its JavaScript parses", out.stderr.strip().splitlines()[-1:] if out.returncode else [], [])
+else:
+    print("  (no node: the panel's JavaScript isn't checked)")
+
 finish()

@@ -13,8 +13,8 @@ from pathlib import Path
 from .kokoro import VOICES as KOKORO_VOICES
 from .skills import SKILLS
 
-FEATURES = ["apps", "screen", "reminders", "goodnight", "welcome", "wake", "ai", "disk", "schedule", "exports",
-            "projects", "maps", "shortcuts", "menus", "http"]
+# Mini's own switches, then one per installed skill (a skill that isn't installed has none)
+FEATURES = ["apps", "goodnight", "wake", "ai", "shortcuts", "menus", "http"]
 FEATURES += [s.FEATURE for s in SKILLS if s.FEATURE not in FEATURES]
 PROVIDERS = ["ollama", "claude", "openai", "deepseek"]
 
@@ -47,6 +47,13 @@ EDITABLE = {
 for _s in SKILLS:
     EDITABLE.update(_s.SETTINGS)
 NAME = re.compile(r"^[a-z][a-z0-9 ]{0,29}$")       # a mode name you can say: "work", "late night"
+
+
+def kind(rule) -> str | list:
+    """How the panel draws a skill's setting (GET /modules): a list = a choice of these."""
+    if isinstance(rule, tuple):
+        return list(rule)
+    return "lines" if rule == [str] else "switch" if rule is bool else "number" if rule is int else "text"
 
 
 def _text(v, field: str, max_len: int = 200) -> str:

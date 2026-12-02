@@ -299,6 +299,14 @@ class Assistant:
                         "kokoro": kokoro.installed(ROOT / "models/kokoro"), "kokoro_voices": kokoro.VOICES},
         }
 
+    def modules(self) -> list[dict]:
+        """GET /modules: each installed skill, its switch and its settings, for the panel's cards."""
+        return [{"name": s.__name__.rsplit(".", 1)[1], "feature": s.FEATURE, "on": self.on(s.FEATURE),
+                 "label": s.HELP[0] if s.HELP else s.FEATURE.title(), "about": s.HELP[1] if s.HELP else "",
+                 "settings": {g: {k: self.cfg.get(g, {}).get(k) for k in rules} for g, rules in s.SETTINGS.items()},
+                 "kinds": {g: {k: settings.kind(r) for k, r in rules.items()} for g, rules in s.SETTINGS.items()}}
+                for s in skills.SKILLS]
+
     def window_screens(self, names) -> dict:
         """For the panel's "Use where they are now": {"screens": 2, "apps": {"Spotify": 2}},
         keyed by the names the mode uses."""
