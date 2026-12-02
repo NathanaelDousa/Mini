@@ -9,7 +9,9 @@ CODE="$PWD"
 # A Homebrew install keeps the venv, models and settings out of the code folder (brew upgrade replaces it).
 [ -f .homebrew ] && export MINI_DATA="${MINI_DATA:-$HOME/Library/Application Support/Mini}"
 if [ -n "$MINI_DATA" ]; then                 # the venv and models go there; the code stays here
-  mkdir -p "$MINI_DATA" && cd "$MINI_DATA" && export PYTHONPATH="$CODE"
+  mkdir -p "$MINI_DATA"
+  cd "$MINI_DATA"
+  export PYTHONPATH="$CODE"
 fi
 
 # Download $1 to $2. -f: a 404 or server error fails (instead of saving the error page as the model),
@@ -71,12 +73,30 @@ python3 -m venv .venv
 ./.venv/bin/pip install -r "$CODE/requirements.txt" -q
 
 MODEL=vosk-model-small-en-us-0.15
-if [ ! -d "models/$MODEL" ]; then
+model_ready() {
+  local dir="$1" file
+  for file in am/final.mdl conf/{mfcc,model}.conf graph/{Gr,HCLr}.fst \
+    graph/disambig_tid.int graph/phones/word_boundary.int \
+    ivector/{final.dubm,final.ie,final.mat,global_cmvn.stats,online_cmvn.conf,splice.conf}; do
+    [ -s "$dir/$file" ] || return 1
+  done
+}
+if ! model_ready "models/$MODEL"; then
   echo "▶ Mini needs the small speech model to hear you."
   ok_to_download "the speech model (~40 MB)" "alphacephei.com" || { echo "  Mini can't listen without it. Run ./install.sh again when you're ready."; exit 1; }
   mkdir -p models
-  fetch "https://alphacephei.com/vosk/models/$MODEL.zip" "models/$MODEL.zip"
-  unzip -q "models/$MODEL.zip" -d models && rm "models/$MODEL.zip"
+  (
+    staging=$(mktemp -d "models/.vosk.XXXXXX")
+    trap 'rm -rf "$staging"' EXIT
+    fetch "https://alphacephei.com/vosk/models/$MODEL.zip" "$staging/model.zip"
+    unzip -q "$staging/model.zip" -d "$staging"
+    if ! model_ready "$staging/$MODEL"; then
+      echo "  The speech model archive is incomplete. Run setup again to retry." >&2
+      exit 1
+    fi
+    mkdir -p "models/$MODEL"
+    cp -R "$staging/$MODEL/." "models/$MODEL/"
+  )
 fi
 
 # Features: a checklist from each skill's module.toml (or --features), saved to config.local.toml.
@@ -89,6 +109,7 @@ ALSO=""; WITHOUT=""
 [[ " $* " == *" --claude "* ]] && ALSO="${ALSO:+$ALSO,}claude"
 [[ " $* " == *" --no-piper "* ]] && WITHOUT="piper"
 ./.venv/bin/python -m mini.installer choose $FEATURES --also="$ALSO" --without="$WITHOUT"
+plan=$(./.venv/bin/python -m mini.installer plan)
 while read -r kind a b c d; do
   if [ "$kind" = pip ]; then
     ./.venv/bin/pip install -q "$a"
@@ -96,9 +117,8 @@ while read -r kind a b c d; do
     mkdir -p "$(dirname "$b")"
     fetch "$c" "$b" "$a"
   fi
-done < <(./.venv/bin/python -m mini.installer plan)
+done <<< "$plan"
 
-chmod +x "$CODE/run.sh" "$CODE/autostart.sh" "$CODE/ui/build.sh"
 if [ "$UI" = yes ]; then
   echo "▶ Building the menu bar app..."
   "$CODE/ui/build.sh" || echo "  Couldn't build it (needs: xcode-select --install). Try again later with ./ui/build.sh"
@@ -106,7 +126,14 @@ fi
 
 echo
 echo "✅ Installed! Next steps:"
-echo "   1. ./run.sh --calibrate    (clap, talk and type: shows what counts as a clap)"
-echo "   2. ./run.sh                (macOS will ask for microphone access: allow it)"
-[ "$UI" = yes ] && echo "      open Mini.app        (menu bar icon; the web panel is at http://127.0.0.1:8765)"
-echo "   3. ./autostart.sh on       (start automatically when you log in)"
+if [ -f "$CODE/.homebrew" ]; then
+  echo "   1. mini --calibrate      (clap, talk and type: shows what counts as a clap)"
+  echo "   2. mini                 (allow microphone access when macOS asks)"
+  [ "$UI" = yes ] && printf '      open "%s/Mini.app"\n' "$MINI_DATA"
+  echo "   3. brew services start mini  (start automatically when you log in)"
+else
+  echo "   1. ./run.sh --calibrate  (clap, talk and type: shows what counts as a clap)"
+  echo "   2. ./run.sh              (allow microphone access when macOS asks)"
+  [ "$UI" = yes ] && echo "      open Mini.app"
+  echo "   3. ./autostart.sh on     (start automatically when you log in)"
+fi

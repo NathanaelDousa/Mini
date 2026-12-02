@@ -65,6 +65,10 @@ class Mini < Formula
 
   test do
     assert_predicate libexec/"run.sh", :executable?
+    assert_predicate libexec/"install.sh", :executable?
+    assert_predicate libexec/"ui/build.sh", :executable?
+    assert_predicate bin/"mini", :executable?
+    assert_predicate bin/"mini-setup", :executable?
     ENV.prepend_path "PATH", Formula["python@3.13"].opt_libexec/"bin"
     cd libexec do
       assert_match "Library/Application Support/Mini", shell_output("python3 -m mini.paths")

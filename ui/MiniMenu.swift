@@ -10,6 +10,7 @@ let base = URL(string: env["MINI_URL"] ?? "http://127.0.0.1:8765")!
 let token = env["MINI_TOKEN"] ?? ""
 // Written into Info.plist by install.sh, so "Start Mini" knows where run.sh is.
 let miniDir = Bundle.main.object(forInfoDictionaryKey: "MiniDir") as? String ?? ""
+let brewInstall = FileManager.default.fileExists(atPath: miniDir + "/.homebrew")
 
 // Push to talk: a shortcut like "option+m" -> (key code, Carbon modifiers, "⌥M"). Carbon hot keys
 // report both press and release and need no permission (unlike watching every key press).
@@ -233,12 +234,16 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // With autostart on, ask launchd to (re)start it; otherwise run it ourselves.
         let plist = NSString("~/Library/LaunchAgents/com.mini-assistant.assistant.plist").expandingTildeInPath
         let p = Process()
-        if FileManager.default.fileExists(atPath: plist) {
+        if !brewInstall && FileManager.default.fileExists(atPath: plist) {
             p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
             p.arguments = ["kickstart", "-k", "gui/\(getuid())/com.mini-assistant.assistant"]
         } else {
             p.executableURL = URL(fileURLWithPath: "/bin/bash")
-            p.arguments = ["-c", "cd \"$0\" && ./run.sh >> mini.log 2>&1", miniDir]
+            let dataDir = brewInstall ? Bundle.main.bundleURL.deletingLastPathComponent().path : miniDir
+            if brewInstall {
+                p.environment = env.merging(["MINI_DATA": dataDir]) { _, installed in installed }
+            }
+            p.arguments = ["-c", "cd \"$1\" && exec ./run.sh >> \"$2/mini.log\" 2>&1", "mini", miniDir, dataDir]
         }
         try? p.run()
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.refresh() }
