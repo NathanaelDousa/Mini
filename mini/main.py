@@ -37,7 +37,6 @@ from .commands import HELP, OPEN_ENDED, Intent, normalize, parse
 from .reminders import ReminderStore, describe, parse_reminder
 from . import ai, helpers, kokoro, maps, menus, server, settings, skills
 from .exports import ExportWatcher, spoken_name
-from .projects import create_project
 from .skills import memory, news
 from .schedule import due_entries
 from .voice import BLOCK, RATE, Voice
@@ -45,10 +44,8 @@ from .voice import BLOCK, RATE, Voice
 ROOT = Path(__file__).resolve().parent.parent
 
 # Which [features] switch each built-in intent belongs to. Anything not listed is always on.
-FEATURE = {"open": "apps", "close": "apps", "sleep": "screen",
-           "lock": "screen", "remind": "reminders", "reminders_list": "reminders",
-           "reminders_clear": "reminders", "goodnight": "goodnight",
-           "project": "projects", "ask": "ai", "traffic": "maps", "near": "maps",
+FEATURE = {"open": "apps", "close": "apps", "remind": "reminders", "reminders_list": "reminders",
+           "reminders_clear": "reminders", "goodnight": "goodnight", "ask": "ai", "traffic": "maps", "near": "maps",
            "menu": "menus", "shortcut": "shortcuts",
            **{action: s.FEATURE for action, s in skills.BY_ACTION.items()}}
 # Conversation ("let's talk"): only a small rolling history is sent, so a turn costs a few
@@ -71,10 +68,10 @@ ANSWER_LENGTH = {"short": ("one short sentence", 200, 100),      # [ai] answer_l
 TALK_END = {"thanks", "thank you", "thanks mini", "thank you mini", "stop", "that s all thanks"}
 # One way to say each command, for the AI (every variant would cost tokens for nothing).
 # Never goodnight: the AI may not run it.
-AI_COMMANDS = ", ".join(["go to sleep, lock, what are my reminders, clear my reminders, save, undo, new tab",
-                         *(s.AI for s in skills.SKILLS)])
+AI_COMMANDS = ", ".join(["what are my reminders, clear my reminders, save, undo, new tab",
+                         *(s.AI for s in skills.SKILLS if s.AI)])
 # Commands whose text can be any words, so the audio is re-read without the command vocabulary.
-FREE_TEXT = {"remind", "project", "ask", "near", "menu", "shortcut", *(a for s in skills.SKILLS for a in s.FREE_TEXT)}
+FREE_TEXT = {"remind", "ask", "near", "menu", "shortcut", *(a for s in skills.SKILLS for a in s.FREE_TEXT)}
 # Never run by the AI, and never sent to it first (AI mode "always").
 LOCAL_ONLY = {"goodnight", "cancel", *(a for s in skills.SKILLS for a in s.LOCAL_ONLY)}
 
@@ -574,17 +571,10 @@ class Assistant:
             self.goodnight(confirm=False)
         elif intent.action in skills.BY_ACTION:     # weather, music, volume… (mini/skills/)
             skills.BY_ACTION[intent.action].handle(self, intent)
-        elif intent.action == "sleep":
-            self.say("Screen off.")
-            m.display_sleep()
-        elif intent.action == "lock":
-            m.lock()
         elif intent.action == "traffic":
             self.traffic(intent.target)
         elif intent.action == "near":
             self.nearest(intent.target)
-        elif intent.action == "project":
-            self.new_project(intent.target)
         elif intent.action == "ask":
             if ai_tried or not intent.target:     # the AI already had its go
                 self.say(self.cfg["assistant"]["not_understood"] if intent.target else "What's your question?")
@@ -750,7 +740,7 @@ class Assistant:
                 "leave both empty.\n\n"
                 f"Commands: {AI_COMMANDS}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>, "
                 "remind me in <number> minutes to <message>, remind me at <time> to <message>, "
-                "new project <name>, how long to work, how long to get home, nearest <kind of place>.\n"
+                "how long to work, how long to get home, nearest <kind of place>.\n"
                 f"Apps: {', '.join(relevant(text, self.apps.apps, 12))}." + self.ai_app_context(text)
                 + self.personal(text))
 
@@ -1173,23 +1163,6 @@ class Assistant:
         also = f" There's also {found[1]['name']}, {maps.distance(found[1]['km'])} away." if len(found) > 1 else ""
         self.say(f"The nearest {what} is {first['name']}, {maps.distance(first['km'])} away{where}.{also}")
 
-    # ── projects ──
-    def new_project(self, name: str) -> None:
-        p = self.cfg.get("projects", {})
-        if not name:
-            self.say("Say the name too, like: new project retro mac.")
-            return
-        try:
-            path, created = create_project(p.get("root", "~/Movies/Projects"), name,
-                                           p.get("folders", ["footage", "audio", "graphics", "exports"]),
-                                           p.get("template", ""))
-        except (ValueError, OSError) as e:
-            print(f"  project failed: {e}")
-            self.say("I couldn't create that project.")
-            return
-        self.say(f"Project {path.stem} is ready." if created else f"Project {path.stem} already exists. Opening it.")
-        self.mac.open_path(path)
-
     # ── goodnight ──
     def goodnight(self, confirm: bool = True) -> None:
         g = self.cfg.get("goodnight", {})
@@ -1226,19 +1199,6 @@ class Assistant:
                 return True
         return False
 
-    def welcome_if_idle(self) -> None:
-        w = self.cfg.get("welcome", {})
-        idle = time.time() - self.last_active > w.get("idle_minutes", 30) * 60
-        if self.on("welcome") and idle:
-            if w.get("sound"):
-                self.mac.play(ROOT / w["sound"], wait=True)
-            if w.get("greeting", True):
-                self.say(self.cfg["assistant"]["greeting"])
-            for name in w.get("open_apps", []):
-                app = self.apps.resolve(name)
-                if app:
-                    self.mac.open_app(app)
-
     def mic(self) -> str | None:
         """[listen] device: part of the mic's name. None = the Mac's default input."""
         return self.cfg["listen"].get("device") or None
@@ -1259,7 +1219,7 @@ class Assistant:
             listen = self.cfg["listen"]
             self.voice = Voice(ROOT / listen["model_path"], self.wake_phrase, listen["max_seconds"], q,
                                self.apps.spoken_names(), self.phrases, listen.get("use_grammar", True),
-                               self.on("reminders"), self.on("projects"), use_wake,
+                               self.on("reminders"), use_wake,
                                [f"{s} {normalize(n)}" for n in self.shortcuts for s in ("run", "shortcut", "run shortcut")])
         if self.voice:
             self.voice.min_conf = self.cfg.get("wake", {}).get("min_confidence", 0.9)
@@ -1333,7 +1293,8 @@ class Assistant:
                         else:
                             self.mac.wake_display()
                             self.unmute_after_goodnight()
-                            self.welcome_if_idle()
+                            for sk in self.skills_on("woken"):    # welcome
+                                sk.woken(self)
                             if action == "listen":
                                 self.safely(self.voice_command, [])
                             elif action != "wake":

@@ -15,7 +15,6 @@ CLOSE_WORDS = ["close", "quit", "exit", "kill", "shut down", "stop"]
 # Whole sentences the speech recognizer may hear (its grammar); the skills (mini/skills/) add theirs. Whole phrases are far more
 # accurate than a loose word list, which glued words into nonsense like "my timers is it".
 FIXED_PHRASES = """
-go to sleep|screen off|lock|lock the screen|lock screen
 goodnight|good night|night mode|close everything|shut everything down|shut down|shutdown
 never mind|cancel|nothing|hello|hi|thanks|thank you
 undo that|undo the last thing|undo what you did|take that back
@@ -34,7 +33,6 @@ how long to get home|how long does it take to get home|how is the traffic home|h
 # audio is re-read without a grammar (see FREE_TEXT in main.py).
 FREE_STARTS = ["remind me", "set a timer", "set a timer for", "set a reminder", "timer for",
                "start a timer", "start a timer for", "ask", "ask you", "question"]
-PROJECT_STARTS = ["new project", "create a new project", "make a new project", "new project called"]
 NEAR_STARTS = ["where is the nearest", "nearest", "find the nearest", "closest", "where is the closest"]
 # "click export media", "run add artwork": the rest is a menu item or shortcut name.
 MENU_STARTS = ["click", "click on", "choose", "menu"]
@@ -52,21 +50,20 @@ MODE_PREFIX = re.compile(r"^(let s |lets )?(go (in)?to|switch (in)?to|turn on|ac
 
 
 def grammar_phrases(app_names: list[str], custom: list[str], reminders: bool = True,
-                    projects: bool = True, extra: list[str] = ()) -> list[str]:
+                    extra: list[str] = ()) -> list[str]:
     """Every sentence the grammar allows: fixed commands, open/close per app, your commands."""
     out = list(FIXED_PHRASES) + list(custom) + list(extra)
     for name in app_names:
         out += [name, f"open {name}", f"open the {name}", f"launch {name}", f"start {name}",
                 f"close {name}", f"quit {name}", f"and {name}"]      # "close photoshop and spotify"
     out += [f"{s} {c}" for s in MODE_STARTS for c in custom]
-    starts = ((FREE_STARTS if reminders else []) + (PROJECT_STARTS if projects else []) + NEAR_STARTS
-              + MENU_STARTS + SHORTCUT_STARTS)
+    starts = (FREE_STARTS if reminders else []) + NEAR_STARTS + MENU_STARTS + SHORTCUT_STARTS
     out += [f"{s} [unk]" for s in starts]
     return out
 
 
 # Commands whose words after the start can be anything (the grammar hears those as [unk]).
-OPEN_ENDED = tuple(FREE_STARTS + PROJECT_STARTS + NEAR_STARTS + MENU_STARTS + SHORTCUT_STARTS)
+OPEN_ENDED = tuple(FREE_STARTS + NEAR_STARTS + MENU_STARTS + SHORTCUT_STARTS)
 
 
 def snap(heard: str, phrases: list[str], cutoff: float = 75) -> str:
@@ -84,13 +81,11 @@ def snap(heard: str, phrases: list[str], cutoff: float = 75) -> str:
 HELP = {
     "apps": ("Apps", "Open and close apps by name", "open and close apps",
              ["open photoshop", "close spotify", "close photoshop and spotify"]),
-    "screen": ("Screen", "Sleep and lock", "sleep or lock the screen", ["go to sleep", "lock the screen"]),
     "reminders": ("Reminders", "Reminders and timers", "set reminders and timers",
                   ["remind me in ten minutes to check the export", "set a timer for five minutes", "what are my reminders"]),
     "goodnight": ("Goodnight", "Closes apps, mutes, screen off", "shut everything down for the night", ["goodnight", "shut down"]),
     "maps": ("Traffic & places", "Apple Maps: travel times, nearest shops", "check traffic",
              ["how long to get home", "where is the nearest supermarket"]),
-    "projects": ("Projects", "“New project …” folders", "make project folders", ["new project retro mac"]),
     "menus": ("App menus", "“Save”, “export media”: menus of the app in front", "click app menus",
               ["save", "click export media", "zoom in"]),
     "shortcuts": ("Shortcuts", "Run your Apple Shortcuts by name", "run your Apple Shortcuts", ["run shortcut add artwork"]),
@@ -208,12 +203,6 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
          or re.search(r"^(?:find|where s|where is|is there)?\s*(?:a |an |the )?(.+?)\s+(?:nearby|near me|near here|close by|around here)$", t))
     if m:
         return Intent("near", m.group(1))
-    # The name may be missing here: the speech grammar can't hear free words, so the
-    # audio gets re-read without it (see FREE_TEXT in main.py).
-    m = re.match(r"^(new|(create|make|start)( a)?( new)?) project\b( called| named)?\s*(.*)$", t)
-    if m:
-        return Intent("project", m.group(6))
-
     # In-app control: menu items of the app in front, and Apple Shortcuts
     if t in MENU_WORDS:
         return Intent("menu", t)
@@ -240,12 +229,6 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
             target = re.sub(r"^(the |app )+", "", t[len(w) + 1:]).removesuffix(" app")
             return Intent("close", target)
 
-    # Whole sentences only: "what is a lock screen" is a question, not a reason to lock the Mac.
-    if re.fullmatch(r"(go to sleep|sleep|screen off|turn (off the screen|the screen off)|put the (screen|mac) to sleep)( now)?", t):
-        return Intent("sleep")
-    if re.fullmatch(r"lock( the| my)?( screen| mac| computer)?( now)?", t):
-        return Intent("lock")
-
     # Just saying an app name ("premiere pro") also opens it
     return Intent("open", t, fallback=True)
 
@@ -257,8 +240,10 @@ import pkgutil  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 # What a skill may leave out (see mini/skills/__init__.py): these stand in for it.
-OPTIONAL = {"STARTS": [], "WORDS": {}, "FREE_TEXT": set(), "LOCAL_ONLY": set(), "SETTINGS": {},
-            "installed": lambda: True, "tick": None, "prompt": None, "status": None, "health": None}
+OPTIONAL = {"HELP": None, "PHRASES": [], "STARTS": [], "WORDS": {}, "AI": "", "ACTIONS": [],
+            "parse": lambda t, guard=True: None, "handle": None,
+            "FREE_TEXT": set(), "LOCAL_ONLY": set(), "SETTINGS": {}, "installed": lambda: True,
+            "tick": None, "prompt": None, "status": None, "health": None, "woken": None}
 SKILLS = [importlib.import_module(f"{__package__}.skills.{m.name}")
           for m in sorted(pkgutil.iter_modules([str(Path(__file__).with_name("skills"))]), key=lambda m: m.name)]
 for _s in SKILLS:
@@ -267,4 +252,4 @@ for _s in SKILLS:
 SKILLS = [s for s in SKILLS if s.installed()]      # its model or package is missing: as if it weren't there
 FIXED_PHRASES += [p for s in SKILLS for p in s.PHRASES]
 OPEN_ENDED += tuple(start for s in SKILLS for start in s.STARTS)
-HELP.update({s.FEATURE: s.HELP for s in SKILLS})
+HELP.update({s.FEATURE: s.HELP for s in SKILLS if s.HELP})

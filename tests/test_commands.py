@@ -80,7 +80,7 @@ check("settings: feature labels come from Mini", b.settings()["labels"]["weather
 
 # ── skills: each file's phrases and examples land on that skill, and it has everything it needs ──
 from mini import skills, settings
-for s in skills.SKILLS:
+for s in (s for s in skills.SKILLS if s.ACTIONS):          # welcome has no commands, only woken()
     name = s.__name__.rsplit(".", 1)[1]
     check(f"skill {name}: phrases and examples parse to it",
           [p for p in s.PHRASES + s.HELP[3] if parse(p, b.phrases).action not in s.ACTIONS], [])

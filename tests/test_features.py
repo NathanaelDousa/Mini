@@ -7,7 +7,7 @@ from datetime import timedelta
 import os
 
 from mini.exports import ExportWatcher, spoken_name
-from mini.projects import create_project
+from mini.skills.projects import create_project
 from mini.schedule import due_entries
 
 for text, action, target in [

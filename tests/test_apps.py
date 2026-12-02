@@ -118,4 +118,21 @@ c.handle("undo that")
 check("undo: a mode's apps are closed again", done[-1][1:], tuple(a for _, a in opened if a not in ("Finder", "Spotify")))
 check("undo: status says when there's something to undo", c.status()["undo"], False)
 
+# ── welcome and screen (skills) ──
+from mini.skills import welcome
+wa = Assistant(load_config(), dry_run=True)
+wsaid, wopened = [], []
+wa.say, wa.mac.play, wa.mac.open_app = wsaid.append, lambda *a, **k: None, wopened.append
+wa.cfg["welcome"] = {"greeting": True, "open_apps": ["spotify"], "idle_minutes": 30}
+wa.last_active = 0
+welcome.woken(wa)
+check("welcome: greets and opens apps after a while away", (wsaid, wopened), ([wa.cfg["assistant"]["greeting"]], ["Spotify"]))
+wsaid.clear(); wa.last_active = time.time()
+welcome.woken(wa)
+check("welcome: quiet when you were just here", wsaid, [])
+locked = []
+wa.mac.lock, wa.mac.display_sleep = lambda: locked.append("lock"), lambda: locked.append("sleep")
+wa.handle("lock the screen"); wa.handle("go to sleep")
+check("screen: lock and sleep", (locked, wsaid), (["lock", "sleep"], ["Screen off."]))
+
 finish()

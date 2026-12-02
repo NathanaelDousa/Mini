@@ -21,7 +21,7 @@ Optional (commands.OPTIONAL fills in what's left out). The functions only run wh
   status(a) -> dict                  merged into GET /status, for the panel
   health(a) -> list                  rows for the Health card (health.item(...))
 
-Skills are tried after Mini's own rules for reminders, maps, projects, menus and shortcuts, and
+Skills are tried after Mini's own rules for reminders, maps, menus and shortcuts, and
 before "open/close <app>".
 """
 

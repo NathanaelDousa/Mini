@@ -71,7 +71,7 @@ class Voice:
     apple = False      # [listen] free_speech = "apple": questions are read by Apple's on-device recognizer
     def __init__(self, model_path: Path, wake_phrase: str, max_seconds: float, q: queue.Queue,
                  app_names: list[str], custom: dict[str, str], use_grammar: bool = True,
-                 reminders: bool = True, projects: bool = True, wake: bool = True, extra: list[str] = ()):
+                 reminders: bool = True, wake: bool = True, extra: list[str] = ()):
         from vosk import KaldiRecognizer, Model, SetLogLevel
         SetLogLevel(-1)
         if not model_path.exists():
@@ -89,7 +89,7 @@ class Voice:
             unknown = sorted({w for n in app_names for w in n.split() if not known(w)})
             if unknown:   # brand names the model can't hear: give them a sound-alike in [aliases]
                 print(f"Speech model doesn't know: {', '.join(unknown)} (add sound-alike [aliases] if needed)")
-            phrases = grammar_phrases(app_names, list(custom), reminders, projects, extra)
+            phrases = grammar_phrases(app_names, list(custom), reminders, extra)
             self.known = known
             phrases = [p for p in dict.fromkeys(phrases) if known(p)]
             self.grammar = [p for p in phrases if "[unk]" not in p]
