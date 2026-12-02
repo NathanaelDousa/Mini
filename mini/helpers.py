@@ -9,13 +9,13 @@ import json
 import subprocess
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from .paths import DATA, ROOT
 
 
 def build(name: str) -> Path:
     """Compiles ui/<Name>.swift into bin/mini-<name> if it's missing or older than its source."""
     source = ROOT / "ui" / f"{name.capitalize()}.swift"
-    binary = ROOT / "bin" / f"mini-{name}"
+    binary = DATA / "bin" / f"mini-{name}"
     if not binary.exists() or binary.stat().st_mtime < source.stat().st_mtime:
         binary.parent.mkdir(exist_ok=True)
         print(f"  (building the {name} helper, once…)")
@@ -55,7 +55,7 @@ def transcribe(audio: list[bytes], rate: int = 16000) -> str:
     started with `open`. Raises RuntimeError with a sayable reason."""
     import tempfile
     import wave
-    app = ROOT / "bin" / "MiniTranscribe.app"
+    app = DATA / "bin" / "MiniTranscribe.app"
     exe, source = app / "Contents/MacOS/MiniTranscribe", ROOT / "ui" / "Transcribe.swift"
     if not exe.exists() or exe.stat().st_mtime < source.stat().st_mtime:
         print("  (building the transcribe helper, once…)")

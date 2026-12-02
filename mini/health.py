@@ -15,7 +15,7 @@ from pathlib import Path
 from . import ai, kokoro
 
 PRIVACY = "x-apple.systempreferences:com.apple.preference.security?Privacy_"
-ROOT = Path(__file__).resolve().parent.parent
+from .paths import DATA
 AGENT = Path.home() / "Library/LaunchAgents/com.mini-assistant.assistant.plist"
 
 
@@ -70,7 +70,7 @@ def checks(a) -> list[dict]:
             out.append(item(f"AI: {p}", ok, ("running" if p == "ollama" else "key saved") if ok else
                             ("not running" if p == "ollama" else "no key"),
                             "Install and start it from ollama.com." if p == "ollama" else "Add a key under Settings, AI."))
-    piper, kok = a.piper_model() is not None, kokoro.installed(ROOT / "models/kokoro")
+    piper, kok = a.piper_model() is not None, kokoro.installed(DATA / "models/kokoro")
     tts = a.cfg["assistant"].get("tts", "auto")
     out.append(item("Voices", piper or tts not in ("auto", "piper"),
                     f"Piper {'yes' if piper else 'no'}, Kokoro {'yes' if kok else 'no'}, macOS backup yes",

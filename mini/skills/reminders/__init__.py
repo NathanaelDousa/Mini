@@ -31,7 +31,7 @@ AI = "what are my reminders, clear my reminders, remind me in <number> minutes t
 ACTIONS = ["remind", "reminders_list", "reminders_clear"]
 FREE_TEXT = {"remind"}
 ORDER = 10          # first: "remind me in ten minutes to drive to work" is a reminder, not maps
-ROOT = Path(__file__).resolve().parents[3]
+from ...paths import DATA
 
 ONES = {"zero": 0, "oh": 0, "one": 1, "a": 1, "an": 1, "two": 2, "three": 3, "four": 4, "five": 5,
         "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
@@ -228,7 +228,7 @@ class ReminderStore:
             return [r for r in self.items if r.due <= now]
 
 
-store = ReminderStore(ROOT / "reminders.json")
+store = ReminderStore(DATA / "reminders.json")
 
 
 def parse(t: str, guard: bool = True) -> Intent | None:

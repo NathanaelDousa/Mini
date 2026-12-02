@@ -36,7 +36,7 @@ from .commands import HELP, OPEN_ENDED, Intent, normalize, parse
 from . import ai, kokoro, menus, server, settings, skills
 from .voice import BLOCK, RATE, Voice
 
-ROOT = Path(__file__).resolve().parent.parent
+from .paths import DATA, ROOT   # code; your settings, state and models
 
 # Which [features] switch each built-in intent belongs to. Anything not listed is always on.
 FEATURE = {"open": "apps", "close": "apps", "goodnight": "goodnight", "ask": "ai",
@@ -66,7 +66,7 @@ def load_config() -> dict:
     """config.toml, with your own config.local.toml (not in git) on top of it."""
     with open(ROOT / "config.toml", "rb") as f:
         cfg = tomllib.load(f)
-    local = ROOT / "config.local.toml"
+    local = DATA / "config.local.toml"
     if local.exists():
         with open(local, "rb") as f:
             settings.merge(cfg, tomllib.load(f))
@@ -101,7 +101,7 @@ class Assistant:
         self.recent = collections.deque(maxlen=12)   # what was heard and said, for the UIs
         # Small things worth keeping across restarts (saving settings restarts Mini):
         # today's activity chart and the day the disk warning was given.
-        self.state_path = ROOT / "state.json"
+        self.state_path = DATA / "state.json"
         try:
             self.state = json.loads(self.state_path.read_text())
         except (OSError, ValueError):
@@ -143,7 +143,7 @@ class Assistant:
     def piper_model(self) -> Path | None:
         """tts = "piper" or "auto" (Piper if it was installed with ./install.sh --piper, else `say`)."""
         a = self.cfg["assistant"]
-        model = ROOT / a.get("piper_voice", "models/piper/en_US-lessac-medium.onnx")
+        model = DATA / a.get("piper_voice", "models/piper/en_US-lessac-medium.onnx")
         tts = a.get("tts", "auto")
         # find_spec checks Piper is installed without importing it: an import would load its
         # ONNX runtime into memory for good, and the point is to hold nothing between sentences.
@@ -157,11 +157,11 @@ class Assistant:
         a = self.cfg["assistant"]
         if a.get("tts") != "kokoro" and not name:
             return None
-        if not kokoro.installed(ROOT / "models/kokoro"):
+        if not kokoro.installed(DATA / "models/kokoro"):
             print("Kokoro isn't installed. Run ./install.sh --kokoro to add it. Using Piper.")
             return None
         rate = a.get("rate", 0)
-        return kokoro.KokoroVoice(ROOT / "models/kokoro", name or a.get("kokoro_voice", "af_heart"),
+        return kokoro.KokoroVoice(DATA / "models/kokoro", name or a.get("kokoro_voice", "af_heart"),
                                   rate / 175 if rate else 1.0)
 
     def voice_name(self) -> str:
@@ -290,8 +290,8 @@ class Assistant:
             # For Ollama: is it running (no key needed).
             "keys": {p: ai.ollama_running() if p == "ollama" else bool(ai.api_key(p)) for p in settings.PROVIDERS},
             "options": {"apps": self.apps.apps, "shortcuts": self.shortcuts, "mics": mics(),
-                        "piper": self.piper_model() is not None or (ROOT / "models/piper").exists(),
-                        "kokoro": kokoro.installed(ROOT / "models/kokoro"), "kokoro_voices": kokoro.VOICES},
+                        "piper": self.piper_model() is not None or (DATA / "models/piper").exists(),
+                        "kokoro": kokoro.installed(DATA / "models/kokoro"), "kokoro_voices": kokoro.VOICES},
         }
 
     def modules(self) -> list[dict]:
@@ -319,7 +319,7 @@ class Assistant:
         if tts not in ("piper", "kokoro") or (tts == "kokoro" and voice not in kokoro.VOICES):
             raise ValueError("unknown voice")
         a = self.cfg["assistant"]
-        piper = ROOT / a.get("piper_voice", "models/piper/en_US-lessac-medium.onnx") if tts == "piper" else None
+        piper = DATA / a.get("piper_voice", "models/piper/en_US-lessac-medium.onnx") if tts == "piper" else None
         if piper and not piper.exists():
             raise ValueError("Piper isn't installed")
         voice_k = self.kokoro_voice(voice) if tts == "kokoro" else None
@@ -337,7 +337,7 @@ class Assistant:
             changes["commands"] = settings.check_commands(body["commands"], self.commands,
                                                          lambda name: self.apps.resolve(name) is not None,
                                                          lambda name: name in self.shortcuts)
-        settings.save_local(ROOT / "config.local.toml", changes)
+        settings.save_local(DATA / "config.local.toml", changes)
         print("⚙️  settings saved, restarting…")
         self.restart()
 
@@ -362,7 +362,7 @@ class Assistant:
             fixes[heard] = meant
         else:
             fixes.pop(heard, None)
-        settings.save_local(ROOT / "config.local.toml", {"corrections": fixes})
+        settings.save_local(DATA / "config.local.toml", {"corrections": fixes})
         self.corrections = fixes
         return fixes
 
@@ -1048,7 +1048,7 @@ class Assistant:
         self.mic_name = sd.query_devices(self.mic(), "input")["name"]
         if use_wake or "listen" in actions.values():   # the speech model only loads if needed
             listen = self.cfg["listen"]
-            self.voice = Voice(ROOT / listen["model_path"], self.wake_phrase, listen["max_seconds"], q,
+            self.voice = Voice(DATA / listen["model_path"], self.wake_phrase, listen["max_seconds"], q,
                                self.apps.spoken_names(), self.phrases, listen.get("use_grammar", True),
                                use_wake, [p for s in self.skills_on("PHRASES") for p in s.PHRASES]
                                + [f"{s} {normalize(n)}" for n in self.shortcuts for s in ("run", "shortcut", "run shortcut")])

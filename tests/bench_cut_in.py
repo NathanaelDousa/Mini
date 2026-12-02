@@ -19,6 +19,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from mini.paths import DATA  # noqa: E402
 from mini.main import Assistant, load_config            # noqa: E402
 from mini.voice import BLOCK, RATE, Voice                # noqa: E402
 
@@ -66,7 +67,7 @@ def run(v: Voice, audio: np.ndarray) -> tuple[str, float]:
 def main() -> None:
     a = Assistant(load_config())
     cfg = a.cfg
-    v = Voice(ROOT / cfg["listen"]["model_path"], a.wake_phrase, 8, queue.Queue(), [], {}, use_grammar=False)
+    v = Voice(DATA / cfg["listen"]["model_path"], a.wake_phrase, 8, queue.Queue(), [], {}, use_grammar=False)
     v.min_conf = cfg.get("wake", {}).get("min_confidence", 0.9)
     print(f"voice: {a.voice_name()}")
     mini = []

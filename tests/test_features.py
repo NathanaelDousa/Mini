@@ -161,7 +161,8 @@ km._stoppable = lambda cmd: spoken.append(tuple(cmd))
 km.say("hello")
 check("voice: Kokoro broken -> still speaks (backup)", spoken[0][:3], ("say", "-v", "Daniel"))
 from mini import kokoro
-KDIR = Path(__file__).resolve().parent.parent / "models/kokoro"
+from mini.paths import DATA
+KDIR = DATA / "models/kokoro"
 if kokoro.installed(KDIR):                              # the realistic voice runs in its own process
     import os as _os, tempfile as _tf, time
     kv = kokoro.KokoroVoice(KDIR, keep_seconds=2)

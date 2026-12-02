@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 DIR="$(pwd)"
 # The folder goes into XML (a plist): "&", "<" and ">" in its path must be escaped.
 XDIR="$(printf '%s' "$DIR" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')"
-APP=Mini.app
+APP="${MINI_DATA:-.}/Mini.app"     # Homebrew (MINI_DATA): next to your data, so an upgrade keeps it
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 xcrun swiftc -O -o "$APP/Contents/MacOS/Mini" ui/MiniMenu.swift
