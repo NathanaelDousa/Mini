@@ -11,6 +11,7 @@ import wave
 from pathlib import Path
 
 from . import helpers
+from .kokoro import lead_in
 
 IS_MAC = sys.platform == "darwin"
 
@@ -112,6 +113,11 @@ class Mac:
         speed = SynthesisConfig(length_scale=175 / self.rate if self.rate else 1.0)
         with wave.open(path, "wb") as w:
             voice.synthesize_wav(text, w, syn_config=speed)
+        with wave.open(path) as r:                   # a lead-in Bluetooth headphones can wake up on
+            params, frames = r.getparams(), r.readframes(r.getnframes())
+        with wave.open(path, "wb") as w:
+            w.setparams(params)
+            w.writeframes(bytes(int(params.framerate * lead_in()) * params.sampwidth * params.nchannels) + frames)
 
     def render(self, text: str) -> Path | None:
         """`text` as a sound file, made once: so a short reply plays at once instead of after
@@ -119,7 +125,7 @@ class Mac:
         if self.dry_run:
             return None
         # Named after what it says and how, so a restart reuses it.
-        how = (text, self.voice, self.rate, str(self.piper_model), self.kokoro and (self.kokoro.voice, self.kokoro.speed))
+        how = (text, self.voice, self.rate, str(self.piper_model), self.kokoro and (self.kokoro.voice, self.kokoro.speed), lead_in())
         name = hashlib.sha1(repr(how).encode()).hexdigest()[:16]
         path = Path(tempfile.gettempdir()) / f"mini-{name}.{'wav' if self.piper_model or self.kokoro else 'aiff'}"
         if path.exists():

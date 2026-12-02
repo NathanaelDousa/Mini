@@ -83,3 +83,27 @@ def transcribe(audio: list[bytes], rate: int = 16000) -> str:
     if reply.get("error"):
         raise RuntimeError(reply["error"])
     return reply["text"]
+
+
+_core_audio = None
+
+
+def bluetooth_output() -> bool:
+    """Does sound go to Bluetooth headphones/speakers right now? (CoreAudio, ~0.1 ms after the first call)"""
+    import ctypes
+    global _core_audio
+
+    class Address(ctypes.Structure):
+        _fields_ = [("selector", ctypes.c_uint32), ("scope", ctypes.c_uint32), ("element", ctypes.c_uint32)]
+
+    def get(obj: int, selector: bytes) -> int:
+        addr, out, size = Address(int.from_bytes(selector, "big"), int.from_bytes(b"glob", "big"), 0), ctypes.c_uint32(), ctypes.c_uint32(4)
+        if _core_audio.AudioObjectGetPropertyData(obj, ctypes.byref(addr), 0, None, ctypes.byref(size), ctypes.byref(out)):
+            raise OSError("CoreAudio")
+        return out.value
+    try:
+        _core_audio = _core_audio or ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
+        transport = get(get(1, b"dOut"), b"tran")          # the system's default output device, then how it's connected
+    except OSError:                                        # not a Mac, or no output device
+        return False
+    return transport.to_bytes(4, "big") in (b"blue", b"blea")

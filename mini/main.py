@@ -128,6 +128,7 @@ class Assistant:
         self.detector: ClapDetector | None = None
         self.muted_by_goodnight = False
         self.ai_question: tuple[str, str, float] | None = None   # (what you said, what the AI asked, when)
+        self.last_answer: tuple[str, str, float] | None = None   # (what you said, what the AI answered, when)
         # The conversation in progress: {"history": [...], "summary": str, "last": time}. Memory only.
         self.talk: dict | None = None
         self.voice: Voice | None = None
@@ -767,7 +768,9 @@ class Assistant:
         asked = text
         if self.ai_question and time.time() - self.ai_question[2] < 60:   # the answer to its question
             asked = f'(Earlier the user said "{self.ai_question[0]}" and you asked "{self.ai_question[1]}".) {text}'
-        self.ai_question = None
+        elif self.last_answer and time.time() - self.last_answer[2] < 60:   # a follow-up question
+            asked = f'(Earlier the user said "{self.last_answer[0]}" and you answered "{self.last_answer[1]}".) {text}'
+        self.ai_question = self.last_answer = None
         reply, spoken = self.ask_spoken(self.ai_prompt(asked), asked)
         if reply is None and spoken:
             return True
@@ -784,6 +787,8 @@ class Assistant:
                 self.say(reply["answer"])
             if reply["answer"].rstrip().endswith("?"):    # it asked something: voice listens for the answer
                 self.ai_question = (text, reply["answer"], time.time())
+            else:                                         # you may ask on about it, no wake word
+                self.last_answer = (text, reply["answer"], time.time())
         elif offline_ok:
             return False
         elif reply["command"]:       # a command it may not run (goodnight) or that doesn't exist
@@ -1374,6 +1379,7 @@ class Assistant:
             if self.voice and self.voice.ended:
                 self.timing = {"spoke": self.voice.ended, "waited": self.voice.waited, "heard": time.time()}
             self.cut_in = ""
+            started = time.time()
             self.handle(text)
             self.report_timing(text)
             if self.cut_in == "ptt":             # the push-to-talk shortcut over Mini
@@ -1397,7 +1403,10 @@ class Assistant:
                     return
                 with self.q.mutex:
                     self.q.queue.clear()
-                text = self.hear([], more, commands_only=True)   # only real commands: no AI for stray talk
+                # After an AI answer a follow-up question goes to the AI too (it stays quiet on room
+                # talk); after a plain command, only real commands: no AI for stray talk.
+                answered = bool(self.last_answer) and self.last_answer[2] >= started   # this turn
+                text = self.hear([], more + 3 if answered else more, commands_only=not answered)
                 if not text:
                     return
                 continue

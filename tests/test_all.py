@@ -461,6 +461,13 @@ calls.clear()
 ai.ask = fake_ask({"command": "", "answer": "It steadies the camera."})
 a.handle_and_follow_up("let's talk")
 check("talk: listens without the wake word until silence", (len(calls), a.talk), (2, None))
+asked_how = []
+heard = iter(["is it heavy", ""])
+a.hear = lambda audio, seconds=0, commands_only=False: asked_how.append(commands_only) or next(heard)
+calls.clear()
+a.handle_and_follow_up("what is a gimbal")
+check("follow-up: after an AI answer a question goes to the AI too, with the answer as context",
+      (asked_how, len(calls), "you answered" in calls[-1][1]), ([False, False], 2, True))
 ai.ask = lambda c, s, t, **kw: None
 a.handle("let's talk"); said.clear()
 a.handle("why is the sky blue")

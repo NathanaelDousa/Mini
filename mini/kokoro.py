@@ -26,6 +26,7 @@ VOICES = {"af_heart": "Heart (American, female)", "af_bella": "Bella (American, 
           "am_fenrir": "Fenrir (American, male, deep)", "bf_emma": "Emma (British, female)",
           "bm_george": "George (British, male)", "bm_fable": "Fable (British, male)"}
 MODEL, VOICE_FILE = "kokoro-v1.0.int8.onnx", "voices-v1.0.bin"
+LEAD = 0.3   # seconds of silence before the first word, on Bluetooth: headphones wake up on it, not on the speech
 
 
 def installed(folder: Path) -> bool:
@@ -33,6 +34,11 @@ def installed(folder: Path) -> bool:
         return False
     import importlib.util
     return importlib.util.find_spec("kokoro_onnx") is not None    # without importing it (RAM)
+
+
+def lead_in() -> float:
+    from .helpers import bluetooth_output
+    return LEAD if bluetooth_output() else 0
 
 
 def sentences(text: str) -> list[str]:
@@ -62,11 +68,12 @@ class KokoroVoice:
                 cwd=Path(__file__).resolve().parent.parent, text=True,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
-    def _make(self, text: str, path: str | Path) -> None:
+    def _make(self, text: str, path: str | Path, lead: float = 0) -> None:
         """One request to the worker (started if it isn't running): `text` into a .wav at `path`."""
         with self._lock:
             self._start()
-            req = {"text": text, "path": str(path), "voice": self.voice, "speed": self.speed, "lang": self.lang}
+            req = {"text": text, "path": str(path), "voice": self.voice, "speed": self.speed, "lang": self.lang,
+                   "lead": lead}
             try:
                 self._worker.stdin.write(json.dumps(req) + "\n")
                 self._worker.stdin.flush()
@@ -78,7 +85,7 @@ class KokoroVoice:
 
     def wav(self, text: str, path: str | Path) -> None:
         """All of `text` into one .wav file."""
-        self._make(text, path)
+        self._make(text, path, lead_in())
 
     def speak(self, text, play, stop: threading.Event | None = None) -> None:
         """Plays sentence by sentence with `play(path)`; the next one is made while the current one
@@ -98,10 +105,12 @@ class KokoroVoice:
 
         def make():
             try:
+                lead = lead_in()                            # only before the first sentence
                 for part in ([text] if isinstance(text, str) else text):
                     for s in sentences(part):
                         name = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
-                        self._make(s, name)
+                        self._make(s, name, lead)
+                        lead = 0
                         if not put(name):
                             Path(name).unlink(missing_ok=True)
                             return
@@ -146,7 +155,9 @@ def worker(folder: Path, keep: float) -> None:
         try:
             r = json.loads(line)
             parts = [model.create(s, voice=r["voice"], speed=r["speed"], lang=r["lang"]) for s in sentences(r["text"])]
-            _write(r["path"], np.concatenate([p[0] for p in parts]), parts[0][1])
+            rate = parts[0][1]
+            silence = np.zeros(int(rate * r.get("lead", 0)), np.float32)
+            _write(r["path"], np.concatenate([silence] + [p[0] for p in parts]), rate)
             print(json.dumps({"ok": True}), flush=True)
         except Exception as e:
             print(json.dumps({"error": str(e)}), flush=True)
