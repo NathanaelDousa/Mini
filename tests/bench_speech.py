@@ -146,8 +146,8 @@ class Bench:
             self.log.setdefault("grammar", out[0])
             return out
 
-        def free(audio):
-            out = real_free(audio)
+        def free(audio, **kw):
+            out = real_free(audio, **kw)
             self.log.setdefault("free", out)
             return out
         v.listen, v.finish_sentence = listen, free

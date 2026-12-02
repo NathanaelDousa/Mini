@@ -38,6 +38,7 @@ from .reminders import ReminderStore, describe, parse_reminder
 from . import ai, helpers, kokoro, maps, menus, server, settings, skills
 from .exports import ExportWatcher, spoken_name
 from .projects import create_project
+from .skills import memory
 from .schedule import due_entries
 from .voice import BLOCK, RATE, Voice
 
@@ -52,6 +53,7 @@ FEATURE = {"open": "apps", "close": "apps", "sleep": "screen",
            **{action: s.FEATURE for action, s in skills.BY_ACTION.items()}}
 # Conversation ("let's talk"): only a small rolling history is sent, so a turn costs a few
 # hundred tokens instead of the thousands of the full command/app/menu list.
+IT = re.compile(r"^(open|close|quit|launch|start)( it| that| this)( app| again)?$")   # "close it"
 PTT_MAX_SECONDS = 20          # push to talk: the longest one command can be
 TALK_KEEP = 6            # messages kept word for word (three back-and-forths)
 TALK_CHARS = 1200        # ...and at most this many characters of them
@@ -64,7 +66,7 @@ TALK_END = {"thanks", "thank you", "thanks mini", "thank you mini", "stop", "tha
 AI_COMMANDS = ", ".join(["go to sleep, lock, what are my reminders, clear my reminders, save, undo, new tab",
                          *(s.AI for s in skills.SKILLS)])
 # Commands whose text can be any words, so the audio is re-read without the command vocabulary.
-FREE_TEXT = {"remind", "project", "ask", "near", "menu", "shortcut"}
+FREE_TEXT = {"remind", "project", "ask", "near", "menu", "shortcut", "remember", "forget"}
 
 
 def load_config() -> dict:
@@ -88,6 +90,7 @@ class Assistant:
         self.commands = cfg.get("commands", {})
         self.corrections = {normalize(k): v for k, v in cfg.get("corrections", {}).items()}
         self.ptt = threading.Event()             # the push-to-talk shortcut is held down
+        self.last_app = ""                       # for "close it": the last app opened or closed
         # "work", "work mode" and any extra phrases all trigger [commands.work]
         self.phrases = {normalize(p): name for name, c in self.commands.items()
                         for p in [name, f"{name} mode", *c.get("phrases", [])]}
@@ -269,6 +272,7 @@ class Assistant:
             "usage": self.usage(),
             "latency": list(self.latency),
             "corrections": self.corrections,
+            "memory": [f["fact"] for f in memory.facts()] if self.on("memory") else None,
             "push_to_talk": self.cfg["listen"].get("push_to_talk", "option+m") if self.voice else "",
         }
 
@@ -358,6 +362,16 @@ class Assistant:
         self.corrections = fixes
         return fixes
 
+    def change_memory(self, body: dict) -> list[str]:
+        """The panel's Memory card: add a fact or forget one. Returns them all."""
+        if not self.on("memory"):
+            raise ValueError("Memory is off")
+        if body.get("add"):
+            memory.add(str(body["add"]))
+        elif body.get("forget"):
+            memory.remove(str(body["forget"]))
+        return [f["fact"] for f in memory.facts()]
+
     def set_ptt(self, down: bool) -> None:
         """Push to talk (the menu bar shortcut): held down = listening for one command."""
         if down:
@@ -401,10 +415,13 @@ class Assistant:
         whole text, as is ("remind me to buy milk and eggs", "the difference between rain and snow")."""
         parts = [p.strip() for p in re.split(r",?\s+(?:and then|and|then|also)\s+|,\s+", text.strip(), flags=re.I) if p.strip()]
         if len(parts) < 2:
-            return [text]
-        out = []
+            return [self.resolve_it(text)]
+        out, app = [], ""
         for p in parts:
+            p = self.resolve_it(p, app)          # "open photoshop and close it"
             intent = parse(p, self.phrases)
+            if intent.action in ("open", "close"):
+                app = self.apps.resolve(intent.target) or app
             if intent.fallback and out and self.apps.resolve(intent.target):   # "...and spotify": same verb
                 verb = parse(out[-1], self.phrases).action
                 if verb not in ("open", "close"):
@@ -414,6 +431,12 @@ class Assistant:
                 return [text]
             out.append(p)
         return out
+
+    def resolve_it(self, text: str, app: str = "") -> str:
+        """"close it" -> "close Adobe Photoshop 2026": the app just named, or the last one used."""
+        m = IT.match(normalize(text))
+        app = app or self.last_app
+        return f"{m.group(1)} {app}" if m and app else text
 
     def is_command(self, text: str) -> bool:
         """A command we know, or several ("what's the weather and close photoshop")?"""
@@ -480,12 +503,14 @@ class Assistant:
             elif not app:
                 self.say(f"I can't find {intent.target}")
             elif intent.action == "open":
+                self.last_app = app
                 self.say(f"Opening {app}")
                 running = m.running_apps()
                 m.open_app(app)
                 if app not in running:
                     self.undoable(f"Closing {app} again.", lambda: m.quit_app(app))
             else:
+                self.last_app = app
                 self.say(f"Closing {app}")
                 running = m.running_apps()
                 m.quit_app(app)
@@ -704,7 +729,16 @@ class Assistant:
                 f"Commands: {AI_COMMANDS}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>, "
                 "remind me in <number> minutes to <message>, remind me at <time> to <message>, "
                 "new project <name>, how long to work, how long to get home, nearest <kind of place>.\n"
-                f"Apps: {', '.join(relevant(text, self.apps.apps, 12))}." + self.ai_app_context(text))
+                f"Apps: {', '.join(relevant(text, self.apps.apps, 12))}." + self.ai_app_context(text)
+                + self.personal())
+
+    def personal(self) -> str:
+        """What the AI should know about you and what just happened, so "close it" and "what
+        should I cook" fit. Memory facts only while the memory feature is on."""
+        out = memory.prompt() if self.on("memory") else ""
+        if self.last_app:
+            out += f"\nThe last app the user opened or closed: {self.last_app} (\"it\" may mean that)."
+        return out
 
     def ai_app_context(self, text: str = "") -> str:
         """Your shortcuts and the menus of the app in front, so the AI can act inside apps."""
@@ -820,7 +854,7 @@ class Assistant:
                   'and leave "answer" empty. If the words are garbled or not meant for you, leave both empty.')
         if self.talk and self.talk["summary"]:
             prompt += f" Earlier they asked: {self.talk['summary']}."
-        return prompt
+        return prompt + self.personal()
 
     def trim_talk(self) -> None:
         """Keep the last few messages word for word; older questions become a one-line summary
@@ -1390,7 +1424,7 @@ class Assistant:
             text, audio = self.voice.listen(audio, end - time.time())
             print(f"  (commands heard {text!r} in {len(audio) * BLOCK / RATE:.1f} s of audio)")
             if text == "[unk]":      # speech, but no command we know: maybe a question for the AI
-                free = self.voice.drop_wake(self.voice.finish_sentence(audio))
+                free = self.voice.drop_wake(self.voice.finish_sentence(audio, **self.listening_style()))
                 print(f"  (free listening heard {free!r})")
                 if len(free.split()) >= 2:      # a real command the grammar missed, or a question for the AI
                     # Unknown words may still be a menu item ("export media") or a shortcut name.
@@ -1404,7 +1438,7 @@ class Assistant:
             # the command-only vocabulary to catch "...to call mom".
             action = parse(text, self.phrases).action if text else ""
             if action in FREE_TEXT and self.on(FEATURE[action]) and text not in self.voice.sentences():
-                free = self.voice.drop_wake(self.voice.finish_sentence(audio)).split()
+                free = self.voice.drop_wake(self.voice.finish_sentence(audio, **self.listening_style())).split()
                 print(f"  (free listening heard {' '.join(free)!r})")
                 # The command's start ("set a timer for") + the free words after the part that sounds
                 # like it ("there's a timer for | five minutes"): skips "hey mini" and anything before.
@@ -1413,6 +1447,12 @@ class Assistant:
                 text = " ".join([head, *free[k:]])
             return text
         return ""
+
+    def listening_style(self) -> dict:
+        """In a conversation: Apple's recognizer (better with whole sentences; falls back to Vosk)
+        and more patience for thinking pauses."""
+        talking = bool(self.talk)
+        return {"apple": self.voice.apple or talking, "patient": talking}
 
     def calibrate(self) -> None:
         """Prints every loud sound and why it does or doesn't count as a clap, to tune [clap]."""

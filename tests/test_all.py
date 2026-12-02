@@ -50,7 +50,7 @@ for text, action, target in [
 PH = grammar_phrases([], list(PHRASES))
 check("every fixed grammar phrase parses",
       [p for p in PH if "[unk]" not in p and p not in ("and", "then", "and then", "also")   # glue between commands
-       and parse(p, PHRASES).action in ("open", "unknown")], [])
+       and parse(p, PHRASES).action in ("open", "unknown") and parse(p, PHRASES).target != "it"], [])
 check("snap: blended words -> closest phrase", snap("whats play", PH), "what's playing")
 check("snap: leaves reminders alone", snap("remind me in ten minutes", PH), "remind me in ten minutes")
 
@@ -1048,6 +1048,43 @@ settings.save_local = real_save
 base = {"corrections": {"a": "b", "c": "d"}}
 settings.merge(base, {"corrections": {"a": "b"}})
 check("fix: a forgotten fix stays forgotten (replaced whole)", base, {"corrections": {"a": "b"}})
+
+# ── memory ──
+from mini.skills import memory
+memory.PATH = Path(tempfile.mkdtemp()) / "memory.json"      # never the real memory.json
+mem = Assistant(load_config(), dry_run=True)
+said = []
+mem.mac.say = lambda text: said.append(text if isinstance(text, str) else " ".join(text))
+check("memory: parse", [(i.action, i.target) for i in map(lambda t: parse(t, mem.phrases),
+      ["remember that i'm vegetarian", "remember my girlfriend is called sara", "what do you know about me",
+       "forget that i'm vegetarian", "forget everything about me"])],
+      [("remember", "i m vegetarian"), ("remember", "my girlfriend is called sara"), ("recall", ""),
+       ("forget", "i m vegetarian"), ("forget", "*")])
+mem.handle("remember that i'm vegetarian")
+mem.handle("remember my girlfriend is called sara")
+check("memory: said back as 'you'", said[-1], "Got it. I'll remember that your girlfriend is called sara.")
+mem.handle("what do you know about me")
+check("memory: recall", said[-1], "You told me: you're vegetarian. your girlfriend is called sara.")
+check("memory: in the AI prompt", ('"i m vegetarian"' in mem.ai_prompt("x"), '"i m vegetarian"' in mem.talk_prompt()), (True, True))
+mem.handle("forget that i am vegetarian")
+check("memory: forget the closest one", [f["fact"] for f in memory.facts()], ["my girlfriend is called sara"])
+mem.handle("forget everything about me")
+mem.handle("yes")
+check("memory: forget everything after yes", memory.facts(), [])
+check("memory: panel add + forget", (mem.change_memory({"add": "I like short answers"}),
+      mem.change_memory({"forget": "I like short answers"})), (["I like short answers"], []))
+
+# ── "close it": the last app ──
+it = Assistant(load_config(), dry_run=True)
+it.last_app = "Spotify"
+check("it: the last app", (it.resolve_it("close it"), it.resolve_it("open that again"), it.resolve_it("close the window")),
+      ("close Spotify", "open Spotify", "close the window"))
+app_name = it.apps.resolve("photoshop")
+check("it: the app named just before", it.split_commands("open photoshop and close it"),
+      ["open photoshop", f"close {app_name}"])
+it.talk = {"history": [], "summary": "", "last": time.time()}
+it.voice = SimpleNamespace(apple=False)
+check("conversation: Apple's recognizer, patient", it.listening_style(), {"apple": True, "patient": True})
 
 # ── push to talk ──
 import queue

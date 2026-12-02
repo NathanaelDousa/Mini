@@ -18,6 +18,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import numpy as np
+
 from rapidfuzz import fuzz
 
 from . import helpers
@@ -37,6 +39,15 @@ LOOKALIKES = {"hey mini": ["hi mini", "honey", "money", "hey mommy", "hey man", 
 # like them, so its own voice coming back through the mic isn't read as "stop" (measured in
 # tests/bench_cut_in.py).
 CUT_IN = ["stop", "mini stop", "be quiet", "enough"]
+
+# Turn-taking. A sentence ending in one of these isn't finished ("can you tell me about the",
+# "um"): wait HOLD_UNFINISHED more seconds before taking it. In a conversation every pause gets
+# HOLD_TALK (Vosk itself already waits ~1 s of silence). A known command is taken once it's been
+# complete for EARLY_SECONDS, instead of Vosk's ~0.76 s (measured).
+UNFINISHED = set("and but or so because um uh er like the a an to of with for if that my your is are was "
+                 "about from in on at then when which who what how".split())
+HOLD_UNFINISHED, HOLD_TALK, EARLY_SECONDS = 1.5, 0.6, 0.35
+QUIET_LEVEL = 400        # a block's peak below this (of 32767) is silence for EARLY_SECONDS
 CUT_IN_DECOYS = ["top", "step", "shop", "stuff", "the", "it", "is", "a", "and", "of", "to", "in"]
 
 
@@ -166,15 +177,43 @@ class Voice:
             if rec.AcceptWaveform(chunk) and (text := self.heard_command(self._timed(rec.Result(), audio))):
                 return text, audio
         deadline = time.time() + (seconds or self.max_seconds)
+        last, steady = "", 0                  # the partial result, and for how many quiet blocks it's held
+        loudest = 0
         while time.time() < deadline:
             try:
                 data = bytes(self.q.get(timeout=0.5))
             except queue.Empty:
                 continue
             audio.append(data)
-            if rec.AcceptWaveform(data) and (text := self.heard_command(self._timed(rec.Result(), audio))):
-                return text, audio
+            level = int(np.abs(np.frombuffer(data, np.int16)).max())
+            loudest = max(loudest, level)
+            if rec.AcceptWaveform(data):
+                if text := self.heard_command(self._timed(rec.Result(), audio)):
+                    return text, audio
+                last, steady = "", 0
+                continue
+            if self.command_grammar is None:
+                continue
+            partial = json.loads(rec.PartialResult()).get("partial", "")
+            # Words unchanged *and* the mic quiet: Vosk's words lag behind, so "close photoshop" can
+            # sit there while you're already saying "and spotify".
+            quiet = level < max(QUIET_LEVEL, loudest * 0.12)
+            last, steady = partial, (steady + 1 if partial == last and quiet else 0)
+            if steady * BLOCK / RATE >= EARLY_SECONDS and self.complete(partial):
+                # A whole command and nothing new since: don't wait for Vosk's long silence.
+                # FinalResult still gives the per-word confidence that weak() checks.
+                if text := self.heard_command(self._timed(rec.FinalResult(), audio)):
+                    return text, audio
+                last, steady = "", 0
         return self.heard_command(self._timed(rec.FinalResult(), audio)), audio
+
+    def complete(self, partial: str) -> bool:
+        """Is this partial result a whole command, safe to take before the pause ends? Not one whose
+        words can go on ("remind me…", "open spotify and…")."""
+        text = self.strip_wake(partial)
+        return (bool(text) and "[unk]" not in partial and text in self.sentences()
+                and not text.startswith(OPEN_ENDED) and not text.startswith("and ")
+                and text.split()[-1] not in UNFINISHED)
 
     def _timed(self, raw: str, audio: list[bytes]) -> dict:
         """The result, noting when you stopped talking (`ended`) and how long the recognizer then
@@ -225,19 +264,30 @@ class Voice:
             return not known or parse(known, self.custom).fallback
         return min(w.get("conf", 1) for w in words) < self.command_conf
 
-    def finish_sentence(self, audio: list[bytes]) -> str:
+    def finish_sentence(self, audio: list[bytes], apple: bool | None = None, patient: bool = False) -> str:
         """Transcribe `audio` without a grammar and keep reading the mic while you're still
         talking: the command grammar can stop at a short pause halfway a reminder message.
-        Adds what it read to `audio`. With `apple` on, Apple's on-device recognizer has the last word."""
+        A sentence that isn't finished ("...and", "so um") gets extra time; `patient` (a
+        conversation) gives every pause some. Adds what it read to `audio`.
+        With `apple` (default: the setting), Apple's on-device recognizer has the last word."""
         rec = self.Rec(self.model, RATE)
         parts = []
         for chunk in audio:
             if rec.AcceptWaveform(chunk):
                 parts.append(json.loads(rec.Result())["text"])
-        deadline = time.time() + self.max_seconds
-        while json.loads(rec.PartialResult()).get("partial") and time.time() < deadline:   # mid-sentence
+        deadline = time.time() + self.max_seconds * (2 if patient else 1)
+        quiet_since = None
+        while time.time() < deadline:
+            if json.loads(rec.PartialResult()).get("partial"):            # mid-sentence
+                quiet_since = None
+            else:                                                       # a pause: done, or thinking?
+                words = " ".join(parts).split()
+                hold = HOLD_UNFINISHED if words and words[-1] in UNFINISHED else HOLD_TALK if patient else 0
+                quiet_since = quiet_since or time.time()
+                if time.time() - quiet_since >= hold:
+                    break
             try:
-                data = bytes(self.q.get(timeout=0.5))
+                data = bytes(self.q.get(timeout=0.1))
             except queue.Empty:
                 continue
             audio.append(data)
@@ -245,7 +295,7 @@ class Voice:
                 parts.append(json.loads(rec.Result())["text"])
         parts.append(json.loads(rec.FinalResult())["text"])
         text = " ".join(" ".join(parts).split())
-        if self.apple and text:              # Vosk found the end of the sentence; Apple reads it better
+        if (self.apple if apple is None else apple) and text:   # Vosk found the end; Apple reads it better
             try:
                 return " ".join(re.sub(r"[^\w\s']", " ", helpers.transcribe(audio).lower()).split())
             except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:

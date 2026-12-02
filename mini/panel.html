@@ -449,6 +449,14 @@
           <label class="field"><span>Your name</span><input id="sOwner" maxlength="40" placeholder="Your first name"></label>
           <label class="field"><span>Assistant's name</span><input id="sName" maxlength="30" required></label>
         </section>
+        <section class="card" aria-labelledby="memTitle">
+          <h2 id="memTitle">Memory</h2>
+          <p class="note">What Mini remembers about you, so answers fit you. Say “remember that…” or add it here.
+            It's stored on this Mac and sent along with AI questions.</p>
+          <div class="inline"><input id="memAdd" maxlength="200" placeholder="I like short answers" aria-label="Something to remember">
+            <button type="button" class="soft" id="memSave">Remember</button></div>
+          <div id="memList" class="chips" style="margin-top:10px"></div>
+        </section>
         <section class="card">
           <h2>Voice</h2><p class="note">How Mini sounds.</p>
           <div class="voices" id="sVoices">
@@ -729,6 +737,7 @@
     renderReminders(s);
     renderUsage(s.usage);
     renderSpeed(s.latency);
+    renderMemory(s.memory);
   }
 
   async function refresh() {
@@ -1194,6 +1203,23 @@
     };
   }
   $("healthCheck").onclick = loadHealth;
+
+  // ── memory ──
+  function renderMemory(facts) {
+    if (facts === null) { $("memList").innerHTML = '<span class="msg">Memory is off (Settings → Features).</span>'; return; }
+    if (document.activeElement?.closest("#memList")) return;    // don't move focus while you're in it
+    $("memList").innerHTML = facts.length ? facts.map(f => `<span class="chip">${esc(f)}
+      <button type="button" data-forget-fact="${esc(f)}" aria-label="Forget: ${esc(f)}">${icon("x")}</button></span>`).join("")
+      : '<span class="msg">Nothing yet.</span>';
+  }
+  async function memory(body) {
+    const r = await fetch("/memory", { method: "POST", headers, body: JSON.stringify(body) });
+    if (!r.ok) return alert((await r.json()).error || "That didn't work.");
+    renderMemory((await r.json()).memory);
+  }
+  $("memSave").onclick = () => { const f = $("memAdd").value.trim(); if (f) { $("memAdd").value = ""; memory({ add: f }); } };
+  $("memAdd").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("memSave").click(); } };
+  $("memList").onclick = e => { const b = e.target.closest("[data-forget-fact]"); if (b) memory({ forget: b.dataset.forgetFact }); };
 
   // ── setup: mic level, clap meter, wake word test, your name ──
   let step = 1, live = null;

@@ -149,5 +149,27 @@ check("normal talk does nothing",
       run(speech("hey, how are you doing today? I think the computer is slow again."),
           silence(0.8), speech("Let's open the window, it's warm in here.")), [])
 
+# Turn-taking: a sentence that stops on "the" waits for the rest; a finished one doesn't.
+import queue as _queue
+from mini.voice import Voice
+q = _queue.Queue()
+v = Voice(ROOT / cfg["listen"]["model_path"], WAKE, 8, q, [], {}, use_grammar=False)
+def free(*parts, **style):
+    pcm = np.concatenate([*parts, silence(3)])
+    blocks = [pcm[i:i + 512].reshape(-1, 1) for i in range(0, len(pcm), 512)]
+    first = [bytes(b) for b in blocks[:len(blocks) // 3]]          # what was already heard
+    for b in blocks[len(first):]:
+        q.put(b)
+    out = v.finish_sentence(first, apple=False, **style)
+    with q.mutex:
+        q.queue.clear()
+    return out
+check("thinking pause after 'the': waits for the rest",
+      "london" in free(speech("can you tell me about the"), silence(1.0), speech("weather in london")), True)
+check("finished sentence + same pause: not waited for",
+      "london" in free(speech("can you tell me about paris"), silence(1.6), speech("weather in london")), False)
+check("conversation: a short pause is waited for",
+      "london" in free(speech("tell me about paris"), silence(1.2), speech("and the weather in london"), patient=True), True)
+
 print(f"\nFAILS: {fails}")
 sys.exit(fails > 0)

@@ -19,6 +19,7 @@ go to sleep|screen off|lock|lock the screen|lock screen
 goodnight|good night|night mode|close everything|shut everything down|shut down|shutdown
 never mind|cancel|nothing|hello|hi|thanks|thank you
 undo that|undo the last thing|undo what you did|take that back
+open it|close it|quit it|close that|open it again|close this app|open that
 what can you do|what can i say|help|what are your commands
 let's talk|let's chat|talk to me|conversation mode|that's all|that's it|bye|goodbye|stop talking
 yes|yes please|confirm|do it|no|no thanks
@@ -169,6 +170,8 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
     if m:
         return Intent("ask", m.group(3))
 
+    if m := re.fullmatch(r"(open|close|quit|launch|start)( it| that| this)( app| again)?", t):
+        return Intent("close" if m.group(1) in ("close", "quit") else "open", "it")   # main.py: the last app
     if t in {"yes", "yes please", "confirm", "do it", "yeah", "yep"}:
         return Intent("yes")
     if t in {"let s talk", "let s chat", "lets talk", "lets chat", "talk to me", "conversation mode"}:
@@ -253,4 +256,5 @@ from pathlib import Path  # noqa: E402
 SKILLS = [importlib.import_module(f"{__package__}.skills.{m.name}")
           for m in sorted(pkgutil.iter_modules([str(Path(__file__).with_name("skills"))]), key=lambda m: m.name)]
 FIXED_PHRASES += [p for s in SKILLS for p in s.PHRASES]
+OPEN_ENDED += tuple(start for s in SKILLS for start in getattr(s, "STARTS", []))
 HELP.update({s.FEATURE: s.HELP for s in SKILLS})

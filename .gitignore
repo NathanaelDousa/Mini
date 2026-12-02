@@ -11,3 +11,5 @@ state.json
 state.tmp
 bin/
 .claude/
+memory.json
+memory.tmp
