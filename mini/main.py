@@ -61,6 +61,10 @@ TALK_KEEP = 6            # messages kept word for word (three back-and-forths)
 TALK_CHARS = 1200        # ...and at most this many characters of them
 TALK_SUMMARY = 300       # older questions folded into one line of at most this many characters
 TALK_IDLE = 120          # seconds without a turn before the conversation is forgotten
+# Finder's "available" space for the path in argv (JavaScript for Automation: no extra package)
+FINDER_FREE = ('function run(argv) { ObjC.import("Foundation"); var v = Ref(); '
+               '$.NSURL.fileURLWithPath(argv[0]).getResourceValueForKeyError(v, '
+               '$.NSURLVolumeAvailableCapacityForImportantUsageKey, null); return v[0].js }')
 ANSWER_LENGTH = {"short": ("one short sentence", 200, 100),      # [ai] answer_length: (told, max tokens, in a conversation)
                  "normal": ("at most two short sentences", 300, 150),
                  "detailed": ("up to five sentences", 600, 400)}
@@ -108,6 +112,7 @@ class Assistant:
         self.last_active = 0.0
         self.paused = False                      # microphone off (menu bar / panel)
         self.in_call = ""                        # the call app while you're in a call: the wake word rests
+        self.call_seen = self.call_ignored = ""  # the last reading; a "call" you said isn't one
         self.undo_list: list[tuple[str, Callable[[], None], float]] = []   # (what it says, how, when)
         self.recent = collections.deque(maxlen=12)   # what was heard and said, for the UIs
         # Small things worth keeping across restarts (saving settings restarts Mini):
@@ -132,6 +137,7 @@ class Assistant:
         self.detector: ClapDetector | None = None
         self.muted_by_goodnight = False
         self.ai_question: tuple[str, str, float] | None = None   # (what you said, what the AI asked, when)
+        self._disk, self.disk_low = (0.0, 0.0), False         # free_gb() cache; last disk check was low
         self.last_answer: tuple[str, str, float] | None = None   # (what you said, what the AI answered, when)
         # The conversation in progress: {"history": [...], "summary": str, "last": time}. Memory only.
         self.talk: dict | None = None
@@ -144,7 +150,8 @@ class Assistant:
         self.loop_thread: threading.Thread | None = None   # the mic loop: the only one that may cut in
         self.cut_in = ""                                    # "stop" or the wake phrase: you talked over Mini
         # Not normalize(): that strips a leading "hey", which is part of the wake phrase.
-        self.wake_phrase = " ".join(cfg.get("wake", {}).get("phrase", "hey mini").lower().split())
+        # Never empty (config.local.toml edited by hand): an empty phrase would wake on every sentence
+        self.wake_phrase = " ".join(str(cfg.get("wake", {}).get("phrase", "")).lower().split()) or "hey mini"
         # For the panel's setup: mic level now, the last loud sound and the last wake phrase heard.
         self.live = {"level": 0.0, "sound": None, "wake": None, "listening": False, "mic": "", "state": "",
                      "threshold": cfg["clap"]["threshold"], "wake_phrase": self.wake_phrase,
@@ -267,8 +274,7 @@ class Assistant:
             "owner": a.get("owner", ""),
             "not_understood": a["not_understood"],
             "mic": self.mic_name,
-            "disk_free_gb": round(shutil.disk_usage(os.path.expanduser(
-                self.cfg.get("disk", {}).get("path", "/"))).free / 10**9, 1),
+            "disk_free_gb": self.free_gb(),
             "activity": self.last_24h(),
             "commands": [{"name": n, "say": c.get("say", ""), "open": c.get("open", []),
                           "shortcuts": c.get("shortcuts", [])} for n, c in self.commands.items()],
@@ -990,8 +996,11 @@ class Assistant:
         """One second of the background thread: reminders, schedule, exports, disk."""
         now = time.time()
         if self.on("reminders"):
-            for r in self.reminders.pop_due():
-                self.ring("Reminder", r.message, f"Reminder: {r.message}")
+            for r in self.reminders.due():
+                try:
+                    self.ring("Reminder", r.message, f"Reminder: {r.message}")
+                finally:                         # rung (or failed: its notification went first): never twice
+                    self.reminders.remove(r.id)
         if self.on("schedule"):
             for e in due_entries(self.cfg.get("schedule", []), datetime.now(), fired):
                 if e.get("say"):
@@ -1021,22 +1030,50 @@ class Assistant:
             print(f"  (call check: {e})")
             self.next_call_check = time.time() + 300     # e.g. no Xcode tools: don't retry every 3 s
             return
+        if not app:
+            self.call_ignored = ""                        # it let go of the mic: a next call counts again
+        if app == self.call_ignored:                      # you said you're not in a call (menu bar)
+            app = ""
+        # Into a call only after two readings in a row (an app can grab the mic for a moment); out at once
+        seen, self.call_seen = self.call_seen, app
+        if app and app != seen:
+            return
         if app != self.in_call:
             print(f"📞 in a call ({app}): wake word paused" if app else "📞 call ended: wake word on")
             self.in_call = app
 
+    def ignore_call(self) -> None:
+        """"Not in a call" (menu bar): e.g. WhatsApp keeping the mic open with no call. Until that
+        app lets go of the mic, it doesn't pause the wake word."""
+        if self.in_call:
+            print(f"📞 not a call ({self.in_call}): wake word on")
+            self.call_ignored, self.in_call = self.in_call, ""
+
     # ── disk space ──
-    def free_gb(self) -> int:
-        return shutil.disk_usage(os.path.expanduser(self.cfg.get("disk", {}).get("path", "/"))).free // 10**9
+    def free_gb(self) -> float:
+        """Free space in GB (one decimal), as Finder counts it: including what macOS can clear by itself
+        (caches, snapshots). Python's own number is a few GB lower. Cached a minute: the panel polls."""
+        if time.time() - self._disk[0] < 60:
+            return self._disk[1]
+        path = os.path.expanduser(self.cfg.get("disk", {}).get("path", "/"))
+        try:
+            out = subprocess.run(["osascript", "-l", "JavaScript", "-e", FINDER_FREE, path],
+                                 capture_output=True, text=True, timeout=5).stdout
+            free = float(out) / 10**9
+        except (OSError, ValueError, subprocess.TimeoutExpired):     # not a Mac, or osascript failed
+            free = shutil.disk_usage(path).free / 10**9
+        self._disk = (time.time(), round(free, 1))
+        return self._disk[1]
 
     def check_disk(self) -> None:
         """Warn at most once a day when free space is below warn_gb (remembered across restarts)."""
         warn = self.cfg.get("disk", {}).get("warn_gb", 20)
         free = self.free_gb()
         today = datetime.now().date().isoformat()
-        if free < warn and self.state.get("disk_warned_on") != today:
+        was_low, self.disk_low = self.disk_low, free < warn      # two low readings (10 minutes apart): not a dip
+        if was_low and free < warn and self.state.get("disk_warned_on") != today:
             self.save_state(disk_warned_on=today)
-            self.ring("Disk almost full", f"{free} GB free", f"Heads up: only {free} gigabytes free.", sound=False)
+            self.ring("Disk almost full", f"{free:g} GB free", f"Heads up: only {free:g} gigabytes free.", sound=False)
         elif free >= warn + 5 and self.state.get("disk_warned_on"):
             self.save_state(disk_warned_on="")      # space came back: warn again next time it drops
 

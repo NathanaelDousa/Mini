@@ -1,6 +1,8 @@
 """Plain checks, no mic or Mac needed:  python3 tests/test_all.py"""
 import sys
 import tempfile
+import time
+import traceback
 from datetime import datetime
 from pathlib import Path
 
@@ -27,8 +29,17 @@ from mini.reminders import Reminder, ReminderStore, parse_reminder
 fails = 0
 
 
+def _crashed(kind, err, tb):            # a crash must never look like a finished run
+    traceback.print_exception(kind, err, tb)
+    print(f"\nCRASHED after {checks} checks (FAILS so far: {fails}): the checks after this never ran")
+    sys.exit(2)
+sys.excepthook = _crashed
+checks = 0
+
+
 def check(name, got, want):
-    global fails
+    global fails, checks
+    checks += 1
     ok = got == want
     fails += not ok
     print(("✓ " if ok else "✗ ") + name + ("" if ok else f"   got {got!r}, want {want!r}"))
@@ -97,7 +108,8 @@ with tempfile.TemporaryDirectory() as d:
     s = ReminderStore(path)
     s.add(Reminder("a", 100, "past"))
     s.add(Reminder("b", 9e12, "future"))
-    check("pop_due returns due ones", [r.id for r in s.pop_due(now=200)], ["a"])
+    check("due() returns due ones and keeps them until removed", ([r.id for r in s.due(now=200)], len(s.items)), (["a"], 2))
+    s.remove("a")
     check("store survives reload", [r.id for r in ReminderStore(path).items], ["b"])
 
 # ── clap detector (synthetic audio, 16 kHz, 512-sample blocks) ──
@@ -320,6 +332,21 @@ check("disk: no repeat after a restart the same day", sum("Heads up" in c[-1] fo
 b.free_gb = lambda: 100
 b.check_disk()
 check("disk: re-arms after space is freed", b.state.get("disk_warned_on"), "")
+calls.clear()
+b.free_gb = lambda: 0.4
+b.check_disk()
+b.free_gb = lambda: 30
+b.check_disk()
+check("disk: a short dip (one low reading) doesn't warn", sum("Heads up" in c[-1] for c in calls if c[0] == "say"), 0)
+b.free_gb = lambda: 0.4
+b.check_disk(); b.check_disk()
+check("disk: says the number with its decimal", [c[-1] for c in calls if c[0] == "say"][-1:], ["Heads up: only 0.4 gigabytes free."])
+for text, want in [("what is a lock screen", False), ("how long to boil an egg", False),
+                   ("what is the nearest star to earth", False), ("lock the screen", "lock"), ("go to sleep", "sleep"),
+                   ("how long to get home", "traffic"), ("what s the nearest pharmacy", "near"),
+                   ("stop the timer", "reminders_clear")]:
+    got = parse(text, PHRASES)
+    check(f"question vs command: {text!r}", got.action if want else got.action in ("lock", "sleep", "traffic", "near"), want)
 
 # ── voices ──
 from mini.actions import Mac
@@ -833,6 +860,11 @@ for bad in [{"wake": {"min_confidence": 0.1}}, {"wake": {"min_confidence": True}
             {"quiet": {"from": "25:00"}}, {"quiet": {"to": "8pm"}}, {"listen": {"push_to_talk": "m"}},
             {"listen": {"push_to_talk": "option+m; rm"}}, {"ai": {"answer_length": "huge"}}]:
     check(f"settings refuse {bad}", refused(bad), True)
+check("settings: wake phrase must be 1-4 plain words",
+      [refused({"wake": {"phrase": p}}) for p in ["hey mini", "  ", "", "a", "hey mini please wake up now", "hey <mini>"]],
+      [False, True, True, True, True, True])
+w = Assistant({**load_config(), "wake": {**load_config()["wake"], "phrase": "  "}}, dry_run=True)
+check("an empty wake phrase in the config falls back to 'hey mini'", w.wake_phrase, "hey mini")
 from datetime import datetime as _dt
 q = Assistant(cfg, dry_run=True)
 q.cfg = {**cfg, "quiet": {"from": "23:00", "to": "08:00"}}
@@ -845,6 +877,23 @@ q.say, q.mac.notify = q_said.append, lambda t, m: q_notes.append(t)
 q.mac.wake_display = lambda: q_said.append("woke")
 q.ring("Reminder", "stretch", "Reminder: stretch")
 check("quiet hours: a reminder is a notification only", (q_said, q_notes), ([], ["Reminder"]))
+with tempfile.TemporaryDirectory() as d:
+    q.reminders = ReminderStore(Path(d) / "reminders.json")
+    q.reminders.add(Reminder("r1", 100, "first")); q.reminders.add(Reminder("r2", 100, "second"))
+    rang = []
+    def flaky_ring(title, message, spoken, sound=True):
+        rang.append(message)
+        if message == "first":
+            raise OSError("no audio device")
+    q.ring = flaky_ring
+    q.next_disk_check = q.next_call_check = 9e12
+    try:
+        q.background_tick(None, set())
+    except OSError:
+        pass
+    check("reminders: one failing to ring doesn't lose the other", [r.id for r in q.reminders.items], ["r2"])
+    q.background_tick(None, set())
+    check("reminders: the other rings next, then is gone", (rang, q.reminders.items), (["first", "second"], []))
 
 # Kokoro failing falls back to Piper, then the macOS voice: it always says something.
 class Broken:
@@ -978,10 +1027,21 @@ b = Assistant(load_config(), dry_run=True)
 b.q = object()
 helpers.run = lambda name, *args, **kw: {"call": True, "app": "Zoom"} if name == "calls" else {}
 b.check_call()
-check("call: noticed, shown in status", (b.in_call, b.status()["call"]), ("Zoom", "Zoom"))
+check("call: one reading isn't a call yet (an app can grab the mic for a moment)", b.in_call, "")
+b.check_call()
+check("call: noticed on the second reading, shown in status", (b.in_call, b.status()["call"]), ("Zoom", "Zoom"))
+b.ignore_call()
+b.check_call(); b.check_call()
+check("call: 'not in a call' keeps the wake word on while that app holds the mic", b.in_call, "")
 helpers.run = lambda name, *args, **kw: {"call": False, "app": ""}
 b.check_call()
 check("call: hung up", b.in_call, "")
+helpers.run = lambda name, *args, **kw: {"call": True, "app": "Zoom"}
+b.check_call(); b.check_call()
+check("call: after the app let go of the mic, a new call counts again", b.in_call, "Zoom")
+helpers.run = lambda name, *args, **kw: {"call": False, "app": ""}
+b.check_call()
+check("call: hung up at once", b.in_call, "")
 def broken(*args, **kw):
     raise RuntimeError("the calls helper couldn't be built")
 helpers.run = broken

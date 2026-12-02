@@ -81,7 +81,7 @@ def checks(a) -> list[dict]:
                     "In Terminal: xcode-select --install"))
     free = a.free_gb()
     warn = a.cfg.get("disk", {}).get("warn_gb", 20)
-    out.append(item("Disk", free >= warn, f"{free} GB free", "Free up some space (exports and caches add up)."))
+    out.append(item("Disk", free >= warn, f"{free:g} GB free", "Free up some space (exports and caches add up)."))
     out.append(item("Autostart", AGENT.exists() or None, "starts at login" if AGENT.exists() else "off",
                     "Optional. In Terminal: ./autostart.sh on"))
     return out

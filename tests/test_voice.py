@@ -137,7 +137,8 @@ check("keeps listening after a command (no wake word)",
 check("traffic question", run(speech(f"{WAKE}, how long to get home")), ["how long to get home"])
 heard = run(speech(f"{WAKE}, where is the nearest supermarket"))
 check("nearest place keeps the free word", bool(heard) and heard[0].endswith("supermarket"), True)
-heard = run(speech(WAKE), silence(1.0), speech("how tall is the eiffel tower"), ai_on=True, settle=5)
+# settle: a busy Mac (Kokoro loading, other tests) falls behind real time; this isn't a timing test
+heard = run(speech(WAKE), silence(1.0), speech("how tall is the eiffel tower"), ai_on=True, settle=8)
 check("a question after the answer ('Yes?') goes to the AI", bool(heard) and "eiffel" in heard[0], True)
 check("call talk: 'hey, many people came to the party' does nothing",
       run(speech("hey, many people came to the party"), ai_on=True), [])

@@ -154,6 +154,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if listening || paused {
             add(paused ? "Turn microphone on" : "Pause microphone", #selector(togglePause), key: "p")
         }
+        if !call.isEmpty && listening && !paused { add("Not in a call? Turn the wake word back on", #selector(notInCall)) }
         if !shortcutNote.isEmpty { add(shortcutNote, nil) }
         menu.addItem(.separator())
 
@@ -199,6 +200,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func togglePause() {
         let paused = status?["paused"] as? Bool ?? false
         request("pause", body: ["paused": !paused]) { [weak self] _ in self?.refresh() }
+    }
+
+    @objc func notInCall() {
+        request("call", body: ["ignore": true]) { [weak self] _ in self?.refresh() }
     }
 
     @objc func runMode(_ sender: NSMenuItem) {

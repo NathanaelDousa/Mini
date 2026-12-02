@@ -4,6 +4,13 @@
 set -e
 cd "$(dirname "$0")"
 
+# Download $1 to $2. -f: a 404 or server error fails (instead of saving the error page as the model),
+# and the file only gets its real name once it's complete, so a broken download is retried next run.
+fetch() {
+  curl -fL --retry 2 -o "$2.part" "$1"
+  mv "$2.part" "$2"
+}
+
 # Terminal only, or with the UI (menu bar icon + web panel)? Asked once, unless a flag says it.
 UI=""
 [[ " $* " == *" --ui "* ]] && UI=yes
@@ -36,7 +43,7 @@ MODEL=vosk-model-small-en-us-0.15
 if [ ! -d "models/$MODEL" ]; then
   echo "▶ Downloading speech model (~40 MB)..."
   mkdir -p models
-  curl -L -o "models/$MODEL.zip" "https://alphacephei.com/vosk/models/$MODEL.zip"
+  fetch "https://alphacephei.com/vosk/models/$MODEL.zip" "models/$MODEL.zip"
   unzip -q "models/$MODEL.zip" -d models && rm "models/$MODEL.zip"
 fi
 
@@ -47,8 +54,8 @@ if [[ " $* " != *" --no-piper "* ]] && [ ! -f "models/piper/$PIPER_VOICE.onnx" ]
   ./.venv/bin/pip install piper-tts -q
   mkdir -p models/piper
   BASE=https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium
-  curl -L -o "models/piper/$PIPER_VOICE.onnx" "$BASE/$PIPER_VOICE.onnx"
-  curl -L -o "models/piper/$PIPER_VOICE.onnx.json" "$BASE/$PIPER_VOICE.onnx.json"
+  fetch "$BASE/$PIPER_VOICE.onnx.json" "models/piper/$PIPER_VOICE.onnx.json"
+  fetch "$BASE/$PIPER_VOICE.onnx" "models/piper/$PIPER_VOICE.onnx"    # last: it's what the check above looks for
 fi
 
 # Optional: Kokoro, the realistic voice (~120 MB; heavier than Piper, chosen in Settings > Voice).
@@ -57,8 +64,8 @@ if [[ " $* " == *" --kokoro "* ]] && [ ! -f "models/kokoro/voices-v1.0.bin" ]; t
   ./.venv/bin/pip install kokoro-onnx -q
   mkdir -p models/kokoro
   BASE=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
-  curl -L -o models/kokoro/kokoro-v1.0.int8.onnx "$BASE/kokoro-v1.0.int8.onnx"
-  curl -L -o models/kokoro/voices-v1.0.bin "$BASE/voices-v1.0.bin"
+  fetch "$BASE/kokoro-v1.0.int8.onnx" models/kokoro/kokoro-v1.0.int8.onnx
+  fetch "$BASE/voices-v1.0.bin" models/kokoro/voices-v1.0.bin              # last: it's what the check above looks for
 fi
 
 # Optional: Claude as the AI ([ai] in config.toml). ChatGPT and DeepSeek need nothing extra.

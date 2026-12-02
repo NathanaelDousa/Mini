@@ -18,4 +18,4 @@ def parse(t: str, guard: bool = True) -> Intent | None:
 
 
 def handle(a, intent: Intent) -> None:
-    a.say(f"You have {a.free_gb()} gigabytes free.")
+    a.say(f"You have {a.free_gb():g} gigabytes free.")

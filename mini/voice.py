@@ -48,6 +48,7 @@ UNFINISHED = set("and but or so because um uh er like the a an to of with for if
                  "about from in on at then when which who what how what's where where's who's how's why "
                  "can could would does tell".split())
 HOLD_UNFINISHED, HOLD_TALK, EARLY_SECONDS = 1.5, 0.6, 0.35
+UNKNOWN_QUIET = 0.8      # quiet after words the grammar doesn't know: on to free listening
 QUIET_LEVEL = 400        # a block's peak below this (of 32767) is silence for EARLY_SECONDS
 CUT_IN_DECOYS = ["top", "step", "shop", "stuff", "the", "it", "is", "a", "and", "of", "to", "in"]
 
@@ -200,9 +201,12 @@ class Voice:
             # sit there while you're already saying "and spotify".
             quiet = level < max(QUIET_LEVEL, loudest * 0.12)
             last, steady = partial, (steady + 1 if partial == last and quiet else 0)
-            if steady * BLOCK / RATE >= EARLY_SECONDS and self.complete(partial):
-                # A whole command and nothing new since: don't wait for Vosk's long silence.
-                # FinalResult still gives the per-word confidence that weak() checks.
+            # A whole command and nothing new since: don't wait for Vosk's long silence (~2.4 s after
+            # words it doesn't know). Unknown words ("[unk]": a question) go on to free listening,
+            # which keeps reading the mic if you go on talking. FinalResult still gives the per-word
+            # confidence that weak() checks.
+            if steady * BLOCK / RATE >= (EARLY_SECONDS if self.complete(partial) else
+                                         UNKNOWN_QUIET if "[unk]" in partial else float("inf")):
                 if text := self.heard_command(self._timed(rec.FinalResult(), audio)):
                     return text, audio
                 last, steady = "", 0

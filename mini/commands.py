@@ -26,7 +26,7 @@ yes|yes please|yeah|yeah please|yep|sure|go ahead|confirm|do it|no|no thanks
 and|then|and then|also
 save|save as|undo|redo|copy|paste|cut|select all|find|print|duplicate|new tab|close tab|new window|close window|new folder|zoom in|zoom out|enter full screen|minimize|reload page|show all tabs|bold|italic|underline
 what are my reminders|list my reminders|my reminders|show my reminders
-clear my reminders|clear my timers|cancel my reminders|cancel the timer
+clear my reminders|clear my timers|cancel my reminders|cancel the timer|stop the timer
 how is the traffic to work|traffic to work|how long to work|how long to get to work|how long does it take to get to work
 how long to get home|how long does it take to get home|how is the traffic home|how long is the drive home
 """.replace("\n", "|").strip("|").split("|")
@@ -184,7 +184,7 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
         return Intent("goodnight")
 
     # Reminders and timers
-    if re.search(r"\b(clear|cancel|delete|remove)\b.*\b(reminders?|timers?)\b", t):
+    if re.search(r"\b(clear|cancel|delete|remove|stop)\b.*\b(reminders?|timers?)\b", t):
         return Intent("reminders_clear")
     if re.search(r"\b(what|list|show|read)\b.*\breminders?\b|\bmy reminders\b", t):
         return Intent("reminders_list")
@@ -198,11 +198,13 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
         return Intent("undo")              # plain "undo" stays the menu item of the app in front
 
     # Apple Maps: "how's the traffic to work", "how long to get home", "nearest supermarket"
-    m = (re.search(r"\b(?:traffic|how long|how far|drive|commute)\b.*?\bto (?:get |go |drive )?(?:to )?(?:the |my )?([a-z][a-z ]*)$", t)
+    # Only your saved places ([places] home/work): "how long to boil an egg" is a question for the AI.
+    m = (re.search(r"\b(?:traffic|how long|how far|drive|commute)\b.*?\bto (?:get |go |drive )?(?:to )?(?:the |my )?(home|work)$", t)
          or re.search(r"\b(?:traffic|drive|commute|how long)\b.*?\b(home|work)$", t))
     if m:
         return Intent("traffic", m.group(1))
-    m = (re.search(r"\b(?:nearest|closest)\s+(.+)$", t)
+    # Not "the nearest star to earth": a place relative to something else is a question for the AI.
+    m = (re.search(r"\b(?:nearest|closest)\s+((?:(?! to | from | in the ).)+)$", t)
          or re.search(r"^(?:find|where s|where is|is there)?\s*(?:a |an |the )?(.+?)\s+(?:nearby|near me|near here|close by|around here)$", t))
     if m:
         return Intent("near", m.group(1))
@@ -238,9 +240,10 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
             target = re.sub(r"^(the |app )+", "", t[len(w) + 1:]).removesuffix(" app")
             return Intent("close", target)
 
-    if re.search(r"\b(go to sleep|sleep|screen off)\b", t):
+    # Whole sentences only: "what is a lock screen" is a question, not a reason to lock the Mac.
+    if re.fullmatch(r"(go to sleep|sleep|screen off|turn (off the screen|the screen off)|put the (screen|mac) to sleep)( now)?", t):
         return Intent("sleep")
-    if re.search(r"\block\b", t):
+    if re.fullmatch(r"lock( the| my)?( screen| mac| computer)?( now)?", t):
         return Intent("lock")
 
     # Just saying an app name ("premiere pro") also opens it

@@ -205,11 +205,8 @@ class ReminderStore:
         with self.lock:
             return sorted(self.items, key=lambda r: r.due)
 
-    def pop_due(self, now: float | None = None) -> list[Reminder]:
+    def due(self, now: float | None = None) -> list[Reminder]:
+        """Due now, still saved: remove each one after it has rung, so a failure can't lose the others."""
         now = now or time.time()
         with self.lock:
-            due = [r for r in self.items if r.due <= now]
-            if due:
-                self.items = [r for r in self.items if r.due > now]
-                self._save()
-            return due
+            return [r for r in self.items if r.due <= now]

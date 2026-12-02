@@ -18,6 +18,8 @@ FEATURES = ["apps", "screen", "reminders", "goodnight", "welcome", "wake", "ai",
 FEATURES += [s.FEATURE for s in SKILLS if s.FEATURE not in FEATURES]
 PROVIDERS = ["ollama", "claude", "openai", "deepseek"]
 
+# 1 to 4 plain words: an empty or odd wake phrase would make every sentence wake Mini.
+WAKE_PHRASE = re.compile(r"^[a-z']{2,}( [a-z']{2,}){0,3}$")
 CLOCK = re.compile(r"^$|^([01]?\d|2[0-3]):[0-5]\d$")    # "23:00", or "" = off
 # What the menu bar app can register (ui/MiniMenu.swift parseShortcut): "option+m", "f5", "" = off
 SHORTCUT = re.compile(r"^$|^((control|ctrl|option|opt|alt|shift|command|cmd)\+)+([a-z0-9]|space|return|tab|f\d{1,2})$"
@@ -28,7 +30,7 @@ EDITABLE = {
     "assistant": {"name": str, "owner": str, "rate": int, "tts": ("auto", "piper", "kokoro"),
                   "kokoro_voice": tuple(KOKORO_VOICES),
                   "replies": [str]},
-    "wake": {"phrase": str, "pause_in_calls": bool, "min_confidence": (0.75, 0.9, 0.97)},
+    "wake": {"phrase": WAKE_PHRASE, "pause_in_calls": bool, "min_confidence": (0.75, 0.9, 0.97)},
     "places": {"home": str, "work": str},
     "news": {"feeds": [str]},
     "listen": {"device": str, "more_seconds": int, "answer_seconds": int, "free_speech": ("vosk", "apple"),
