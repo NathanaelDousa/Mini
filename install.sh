@@ -90,6 +90,8 @@ if [[ " $* " != *" --no-piper "* ]] && [ ! -f "models/piper/$PIPER_VOICE.onnx" ]
   fetch "$BASE/$PIPER_VOICE.onnx.json" "models/piper/$PIPER_VOICE.onnx.json"
   fetch "$BASE/$PIPER_VOICE.onnx" "models/piper/$PIPER_VOICE.onnx"    # last: it's what the check above looks for
 fi
+# A voice already here (copied by mini-setup --from, or a new venv) still needs its package.
+[ -f "models/piper/$PIPER_VOICE.onnx" ] && ./.venv/bin/pip install piper-tts -q
 
 # Optional: Kokoro, the realistic voice (~120 MB; heavier than Piper, chosen in Settings > Voice).
 if [[ " $* " == *" --kokoro "* ]] && [ ! -f "models/kokoro/voices-v1.0.bin" ] \
@@ -101,6 +103,7 @@ if [[ " $* " == *" --kokoro "* ]] && [ ! -f "models/kokoro/voices-v1.0.bin" ] \
   fetch "$BASE/kokoro-v1.0.int8.onnx" models/kokoro/kokoro-v1.0.int8.onnx
   fetch "$BASE/voices-v1.0.bin" models/kokoro/voices-v1.0.bin              # last: it's what the check above looks for
 fi
+[ -f models/kokoro/voices-v1.0.bin ] && ./.venv/bin/pip install kokoro-onnx -q
 
 # Optional: Claude as the AI ([ai] in config.toml). ChatGPT and DeepSeek need nothing extra.
 if [[ " $* " == *" --claude "* ]]; then
