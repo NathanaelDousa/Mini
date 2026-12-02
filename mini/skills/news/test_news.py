@@ -26,8 +26,8 @@ nw.handle("what's the latest news")
 check("news: reads three", said[-1], "Here's the latest news. One: Storm hits the coast. Two: Apple shows a new Mac. "
       "Three: Elections called.")
 check("news: the follow-up window opens", nw.last_answer[1] == said[-1], True)
-check("news: headlines go to the AI", ("4. Fourth story" in nw.ai_prompt("tell me more about the second one"),
-                                       "Floods & rescues" in nw.ai_prompt("x")), (True, True))
+check("news: headlines go to the AI", ("4. Fourth story" in aimod.ai_prompt(nw, "tell me more about the second one"),
+                                       "Floods & rescues" in aimod.ai_prompt(nw, "x")), (True, True))
 nw.handle("any news about apple")
 check("news: search all feeds, cached", (said[-1], got),
       ("Here's the news about apple. One: Apple shows a new Mac. Two: Apple Vision update.",
@@ -37,6 +37,6 @@ news._cache.clear()
 nw.handle("tech news")
 check("news: offline", said[-1], "I couldn't get the news right now.")
 news.last["t"] = 0
-check("news: old headlines leave the prompt", "Fourth story" in nw.ai_prompt("x"), False)
+check("news: old headlines leave the prompt", "Fourth story" in aimod.ai_prompt(nw, "x"), False)
 
 finish()

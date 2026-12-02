@@ -17,7 +17,7 @@ for cmd, ok in [("pause the music", True), ("what time is it", True), ("chill mo
                 ("goodnight", False), ("close everything", False), ("exports", False),   # exports has `run`
                 ("open banana", False), ("remind me in five minutes to stretch", True),
                 ("remind me to stretch", False), ("rm -rf /", False), ("ask something", False)]:
-    check(f"AI may run {cmd!r}: {ok}", a.ai_command_ok(cmd), ok)
+    check(f"AI may run {cmd!r}: {ok}", aimod.command_ok(a, cmd), ok)
 
 said, ran = [], []
 a.say = said.append
@@ -31,7 +31,7 @@ for reply, want_said, want_ran in [
 ]:
     said.clear(); ran.clear()
     ai.ask = lambda c, s, t, *n, r=reply, **kw: r
-    a.ask_ai("whatever")
+    aimod.ask(a, "whatever")
     check(f"AI reply {reply} -> runs {want_ran}, says {want_said}", (ran, said), (want_ran, want_said))
 
 said.clear()
@@ -43,6 +43,9 @@ cfg["features"]["ai"] = False
 said.clear()
 real_handle("how tall is the eiffel tower")
 check("AI off -> can't find", said, ["I can't find how tall is the eiffel tower"])
+grammar = grammar_phrases([], [], [p for s in a.skills_on("PHRASES") for p in s.PHRASES])
+check("AI off: no AI words in the grammar, no providers in /status",
+      ([p for p in grammar if p.startswith(("ask", "question", "let's talk", "talk to me"))], a.status()["ai"]), ([], []))
 
 # AI mode "always": the AI hears everything first, but commands still work without it.
 cfg["features"]["ai"], cfg["ai"]["mode"] = True, "always"
@@ -90,7 +93,7 @@ for text in ["that's all", "bye", "goodbye", "stop talking"]:
 cfg["features"]["ai"] = False
 said.clear()
 a.handle("let's talk")
-check("talk with AI off -> says it needs the AI", (a.talk, "needs the AI" in said[0]), (None, True))
+check("talk with AI off -> not understood", (a.talk, said), (None, [cfg["assistant"]["not_understood"]]))
 cfg["features"]["ai"] = True
 a.handle("let's talk")
 check("let's talk -> conversation starts", a.talk is not None, True)
@@ -99,7 +102,7 @@ ai.ask = fake_ask({"command": "", "answer": "A prime lens has one focal length."
 a.handle("what is a prime lens")
 system, msgs, max_tokens = calls[0]
 check("talk: short prompt, no app or menu list", ("Apps:" in system, "Commands:" in system, len(system) < 800), (False, False, True))
-check("talk: history and a token cap are sent", (msgs, max_tokens), ([{"role": "user", "content": "what is a prime lens"}], hb.ANSWER_LENGTH["normal"][2]))
+check("talk: history and a token cap are sent", (msgs, max_tokens), ([{"role": "user", "content": "what is a prime lens"}], aimod.ANSWER_LENGTH["normal"][2]))
 check("talk: answer spoken", said, ["A prime lens has one focal length."])
 a.handle("and a zoom lens")
 check("talk: the next turn carries the history", [m["role"] for m in calls[1][1]], ["user", "assistant", "user"])
@@ -110,9 +113,9 @@ for i in range(10):                                   # long turns: trimmed, old
     a.handle(f"tell me something long number {i} " + "blah " * 60)
 h = a.talk["history"]
 check("talk: history trimmed by count and characters",
-      (len(h) <= hb.TALK_KEEP, sum(len(m["content"]) for m in h) <= hb.TALK_CHARS, h[0]["role"]), (True, True, "user"))
-check("talk: older turns become a short summary", 0 < len(a.talk["summary"]) <= hb.TALK_SUMMARY, True)
-check("talk: summary goes in the prompt", a.talk["summary"][-20:] in a.talk_prompt(), True)
+      (len(h) <= aimod.TALK_KEEP, sum(len(m["content"]) for m in h) <= aimod.TALK_CHARS, h[0]["role"]), (True, True, "user"))
+check("talk: older turns become a short summary", 0 < len(a.talk["summary"]) <= aimod.TALK_SUMMARY, True)
+check("talk: summary goes in the prompt", a.talk["summary"][-20:] in aimod.talk_prompt(a), True)
 check("talk: never written to disk", any(e.get("talk") for e in a.state["recent"]), False)
 ran.clear()
 ai.ask = fake_ask({"command": "pause the music", "answer": ""})
@@ -128,8 +131,8 @@ for end in ["thanks", "that's all", "stop", "goodbye"]:
     a.handle(end)
     check(f"talk: {end!r} ends it and clears the history", a.talk, None)
 a.handle("let's talk")
-a.talk["last"] -= hb.TALK_IDLE + 1
-check("talk: forgotten after 2 minutes idle", a.talking(), False)
+a.talk["last"] -= aimod.TALK_IDLE + 1
+check("talk: forgotten after 2 minutes idle", aimod.talking(a), False)
 heard = iter(["what is a gimbal", "and is it heavy", ""])   # then silence
 a.hear = lambda audio, *_, **__: next(heard)
 calls.clear()
@@ -177,7 +180,7 @@ a.handle_and_follow_up("what's new in films")
 check("follow-up: 'yes' to an AI offer asked as a question goes back to the AI",
       (len(calls), "News app" in calls[-1][1]), (2, True))
 check("offer: what counts as an offer",
-      [bool(hb.OFFER.search(s)) for s in ["I can open it if you'd like.", "Shall I set a timer?", "Want me to play it?",
+      [bool(aimod.OFFER.search(s)) for s in ["I can open it if you'd like.", "Shall I set a timer?", "Want me to play it?",
                                "Would you like me to read it?", "It's 330 metres tall.", "I can't tell."]],
       [True, True, True, True, False, False])
 ai.ask = lambda c, s, t, **kw: None
@@ -187,7 +190,7 @@ check("talk: no AI reachable -> says so and ends", (said, a.talk), (["Sorry, I c
 
 m = Assistant(load_config(), dry_run=True)
 # ── the AI only gets what fits (tokens) ──
-small, big = m.ai_prompt("how are you"), m.ai_prompt("")
+small, big = aimod.ai_prompt(m, "how are you"), aimod.ai_prompt(m, "")
 check("AI prompt: small talk sends no app list", "Adobe" not in small.split("Apps:")[1].split("\n")[0], True)
 check(f"AI prompt: {len(small)} chars for small talk, under 2000", len(small) < 2000, True)
 
@@ -204,7 +207,7 @@ def streaming_ask(cfg, system, text, max_tokens=300, on_usage=None, on_answer=No
         on_answer(so_far)
     return {"command": "", "answer": "Paris is the capital. It has two million people."}
 ai.ask = streaming_ask
-st.ask_ai("what is the capital of france")
+aimod.ask(st, "what is the capital of france")
 check("streamed answer: spoken once, sentence by sentence", spoken, ["Paris is the capital.", "It has two million people."])
 ai.ask = lambda *args, **kw: None
 

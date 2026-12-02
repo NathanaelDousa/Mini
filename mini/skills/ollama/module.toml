@@ -3,3 +3,4 @@ label = "Ollama"
 about = "An AI that runs on this Mac: free, nothing leaves it (install it from ollama.com)"
 default = true
 online = false
+needs = ["ai"]

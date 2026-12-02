@@ -13,8 +13,8 @@ from pathlib import Path
 from .skills import SKILLS
 
 # Mini's own switches, then one per installed skill (a skill that isn't installed has none)
-CORE_FEATURES = ["apps", "goodnight", "wake", "ai", "http"]
-FEATURES = CORE_FEATURES + [s.FEATURE for s in SKILLS if s.FEATURE not in CORE_FEATURES]
+CORE_FEATURES = ["apps", "goodnight", "wake", "http"]
+FEATURES = list(dict.fromkeys(CORE_FEATURES + [s.FEATURE for s in SKILLS]))     # the AI and its model choice share one
 PROVIDERS = [s.NAME for s in SKILLS if s.chat]         # the AI providers that are installed
 
 # 1 to 4 plain words: an empty or odd wake phrase would make every sentence wake Mini.

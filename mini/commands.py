@@ -20,13 +20,10 @@ never mind|cancel|nothing|hello|hi|thanks|thank you
 undo that|undo the last thing|undo what you did|take that back
 open it|close it|quit it|close that|open it again|close this app|open that
 what can you do|what can i say|help|what are your commands
-let's talk|let's chat|talk to me|conversation mode|that's all|that's it|bye|goodbye|stop talking
+that's all|that's it|bye|goodbye|stop talking
 yes|yes please|yeah|yeah please|yep|sure|go ahead|confirm|do it|no|no thanks
 and|then|and then|also
 """.replace("\n", "|").strip("|").split("|")
-# Starts of commands whose rest can be any words: the grammar hears the start, then the
-# audio is re-read without a grammar (see FREE_TEXT in main.py).
-FREE_STARTS = ["ask", "ask you", "question"]          # the skills add theirs ("click", "run shortcut")
 
 
 # Ways to say "switch to a mode": "let's go into chill mode", "switch to work mode".
@@ -43,12 +40,12 @@ def grammar_phrases(app_names: list[str], custom: list[str], extra: list[str] = 
         out += [name, f"open {name}", f"open the {name}", f"launch {name}", f"start {name}",
                 f"close {name}", f"quit {name}", f"and {name}"]      # "close photoshop and spotify"
     out += [f"{s} {c}" for s in MODE_STARTS for c in custom]
-    out += [f"{s} [unk]" for s in FREE_STARTS]
     return out
 
 
-# Commands whose words after the start can be anything (the grammar hears those as [unk]).
-OPEN_ENDED = tuple(FREE_STARTS)
+# Starts of commands whose rest can be any words ("ask", "remember that"): the skills' STARTS. The
+# grammar hears the start, then the audio is re-read without a grammar (see FREE_TEXT in main.py).
+OPEN_ENDED: tuple[str, ...] = ()
 
 
 def snap(heard: str, phrases: list[str], cutoff: float = 75) -> str:
@@ -67,8 +64,6 @@ HELP = {
     "apps": ("Apps", "Open and close apps by name", "open and close apps",
              ["open photoshop", "close spotify", "close photoshop and spotify"]),
     "goodnight": ("Goodnight", "Closes apps, mutes, screen off", "shut everything down for the night", ["goodnight", "shut down"]),
-    "ai": ("AI", "Questions and conversation", "answer questions and talk",
-           ["ask how many frames is three seconds", "let's talk", "use deepseek pro", "which ai are you using"]),
 }
 
 
@@ -139,16 +134,10 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
         return Intent("custom", custom[t])
     if MODE_PREFIX.sub("", t) in custom:
         return Intent("custom", custom[MODE_PREFIX.sub("", t)])
-    m = re.match(r"^(ask|question)( you)?\b\s*(.*)$", t)
-    if m:
-        return Intent("ask", m.group(3))
-
     if m := re.fullmatch(r"(open|close|quit|launch|start)( it| that| this)( app| again)?", t):
         return Intent("close" if m.group(1) in ("close", "quit") else "open", "it")   # main.py: the last app
     if t in {"yes", "yes please", "yeah", "yeah please", "yep", "sure", "go ahead", "confirm", "do it"}:
         return Intent("yes")
-    if t in {"let s talk", "let s chat", "lets talk", "lets chat", "talk to me", "conversation mode"}:
-        return Intent("talk")              # a conversation with the AI (main.py)
     if t in {"nevermind", "never mind", "cancel", "nothing", "no", "no thanks",
              "that s all", "that s it", "bye", "goodbye", "stop talking"}:
         return Intent("cancel")
@@ -199,7 +188,8 @@ OPTIONAL = {"HELP": None, "PHRASES": [], "STARTS": [], "WORDS": {}, "AI": "", "A
             "FREE_TEXT": set(), "LOCAL_ONLY": set(), "SETTINGS": {}, "installed": lambda: True,
             "tick": None, "prompt": None, "status": None, "health": None, "woken": None,
             "voice": None, "VOICES": {}, "chat": None, "KEY": "", "ready": None, "models": None,
-            "SPOKEN": [], "KNOWN": [], "fallback": None, "grammar": None, "grammar_now": None}
+            "SPOKEN": [], "KNOWN": [], "fallback": None, "grammar": None, "grammar_now": None,
+            "first": None, "unknown": None}
 SKILLS = [importlib.import_module(f"{__package__}.skills.{m.name}")
           for m in sorted(pkgutil.iter_modules([str(Path(__file__).with_name("skills"))]), key=lambda m: m.name)]
 for _s in SKILLS:

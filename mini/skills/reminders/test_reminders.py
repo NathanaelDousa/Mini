@@ -38,8 +38,8 @@ ra.say = rsaid.append
 ra.handle("remind me in ten minutes to stretch"); ra.handle("what are my reminders")
 check("reminders: set, then listed", (rsaid[0], rsaid[1].startswith("stretch, in")), ("OK, I'll remind you in 10 minutes.", True))
 check("reminders: in status for the panel", [r["message"] for r in ra.status()["reminders"]], ["stretch"])
-check("AI may set a reminder only with a time", (ra.ai_command_ok("remind me in five minutes to stretch"),
-                                                 ra.ai_command_ok("remind me to stretch")), (True, False))
+check("AI may set a reminder only with a time", (aimod.command_ok(ra, "remind me in five minutes to stretch"),
+                                                 aimod.command_ok(ra, "remind me to stretch")), (True, False))
 ra.handle("clear my reminders")
 check("reminders: cleared", (rsaid[-1], remskill.store.items), ("Cleared 1 reminder.", []))
 ra.cfg["features"]["reminders"] = False

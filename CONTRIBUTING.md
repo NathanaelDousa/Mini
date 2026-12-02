@@ -74,6 +74,8 @@ Tips:
   skill's test, then `check(...)` and `finish()`; `tests/test_all.py` runs it by itself): your phrases parse to your intent, and `handle()` says
   the right thing (with `dry_run=True`, nothing on the Mac changes).
 
+The AI itself is a module (`mini/skills/ai`): questions, words Mini doesn't know (`unknown()`),
+conversation mode and AI mode "always" (`first()`). Left out or off, Mini is fully offline.
 Voices and AI providers are modules too, without `parse`/`handle`: a voice (`mini/skills/piper`,
 `kokoro`) has `voice(a)`, an AI provider (`ollama`, `claude`, `openai`, `deepseek`) has `chat()` and
 `models()`. Their packages and model files are in `module.toml`, so the installer only fetches the ones

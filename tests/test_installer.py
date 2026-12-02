@@ -25,7 +25,10 @@ real_input, real_tty = builtins.input, sys.stdin.isatty
 builtins.input, sys.stdin.isatty = (lambda q: asked.append(q) or next(answers)), (lambda: True)
 on = installer.choose(None)
 builtins.input, sys.stdin.isatty = real_input, real_tty
-first, second = list(mods)[:2]
+features = load_config().get("features", {})
+first = list(mods)[0]                                       # "n": off; then one that's on, with no needs, stays on
+second = next(n for n, s in mods.items() if n != first and not s.MODULE.get("needs")
+              and features.get(s.FEATURE, s.MODULE.get("default", True)))
 check("installer: asks for each, Enter keeps what's set", (len(asked), on[mods[first].FEATURE], on[mods[second].FEATURE]),
       (len(mods), False, True))
 try:

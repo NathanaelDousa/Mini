@@ -38,24 +38,12 @@ from .voice import BLOCK, RATE, Voice
 from .paths import DATA, ROOT   # code; your settings, state and models
 
 # Which [features] switch each built-in intent belongs to. Anything not listed is always on.
-FEATURE = {"open": "apps", "close": "apps", "goodnight": "goodnight", "ask": "ai",
+FEATURE = {"open": "apps", "close": "apps", "goodnight": "goodnight",
            **{action: s.FEATURE for action, s in skills.BY_ACTION.items()}}
-# Conversation ("let's talk"): only a small rolling history is sent, so a turn costs a few
-# hundred tokens instead of the thousands of the full command/app/menu list.
 IT = re.compile(r"^(open|close|quit|launch|start)( it| that| this)( app| again)?$")   # "close it"
-# An AI answer that offers something: only then does a "yes" go back to the AI (not a stray "yeah").
-OFFER = re.compile(r"\b(if you'?d like|if you want|want me to|shall i|should i|would you like)\b", re.I)
 PTT_MAX_SECONDS = 20          # push to talk: the longest one command can be
-TALK_KEEP = 6            # messages kept word for word (three back-and-forths)
-TALK_CHARS = 1200        # ...and at most this many characters of them
-TALK_SUMMARY = 300       # older questions folded into one line of at most this many characters
-TALK_IDLE = 120          # seconds without a turn before the conversation is forgotten
-ANSWER_LENGTH = {"short": ("one short sentence", 200, 100),      # [ai] answer_length: (told, max tokens, in a conversation)
-                 "normal": ("at most two short sentences", 300, 150),
-                 "detailed": ("up to five sentences", 600, 400)}
-TALK_END = {"thanks", "thank you", "thanks mini", "thank you mini", "stop", "that s all thanks"}
 # Commands whose text can be any words, so the audio is re-read without the command vocabulary.
-FREE_TEXT = {"ask", *(a for s in skills.SKILLS for a in s.FREE_TEXT)}
+FREE_TEXT = {a for s in skills.SKILLS for a in s.FREE_TEXT}
 # Never run by the AI, and never sent to it first (AI mode "always").
 LOCAL_ONLY = {"goodnight", "cancel", *(a for s in skills.SKILLS for a in s.LOCAL_ONLY)}
 
@@ -120,10 +108,13 @@ class Assistant:
         self.q: queue.Queue | None = None
         self.detector: ClapDetector | None = None
         self.muted_by_goodnight = False
-        self.ai_question: tuple[str, str, float] | None = None   # (what you said, what the AI asked, when)
-        self.last_answer: tuple[str, str, float] | None = None   # (what you said, what the AI answered, when)
-        # The conversation in progress: {"history": [...], "summary": str, "last": time}. Memory only.
+        # The follow-up window (set by the AI module, mini/skills/ai): something asked back, an answer
+        # you may ask on about (both (what you said, what the AI said, when)), and the conversation in
+        # progress ({"history": [...], "summary": str, "last": time}, memory only).
+        self.ai_question: tuple[str, str, float] | None = None
+        self.last_answer: tuple[str, str, float] | None = None
         self.talk: dict | None = None
+        self.ai_tried = False                    # AI mode "always" already asked about this sentence
         self.voice: Voice | None = None
         # How quick replies are: when you stopped talking, Mini understood, the AI started and
         # answered, the first sound. One command at a time; the last 20 go to the panel.
@@ -241,7 +232,7 @@ class Assistant:
             "listening": self.q is not None and not self.paused,      # False in --type mode
             "wake": self.wake_phrase if self.on("wake") else "",
             "voice": self.voice_name(),
-            "ai": self.cfg.get("ai", {}).get("providers", []) if self.on("ai") else [],
+            "ai": [],                                                  # the AI module: its providers
             "owner": a.get("owner", ""),
             "not_understood": a["not_understood"],
             "mic": self.mic_name,
@@ -418,9 +409,6 @@ class Assistant:
         """For a command decided while already inside handle() (the AI's pick)."""
         return self._handle(text, ai_first=False)
 
-    def ai_handles_everything(self) -> bool:
-        return self.on("ai") and self.cfg.get("ai", {}).get("mode") == "always"
-
     def _handle(self, text: str, ai_first: bool = True) -> Intent:
         intent = parse(text, self.phrases)
         print(f"  heard: {text!r} -> {intent.action} {intent.target}")
@@ -431,20 +419,13 @@ class Assistant:
         self.activity[(now.hour * 60 + now.minute) // 15] += 1
         self.save_state(activity={"day": now.date().isoformat(), "counts": self.activity, "prev": self.activity_prev})
         m = self.mac
-        # AI mode "always": the AI hears everything first. Goodnight, cancel and commands with
-        # `run` stay local (the AI may never run those). No AI reachable: handled offline below.
         confirm, self.pending_confirm = self.pending_confirm, None   # anything but "yes" drops it
         self.from_ai = not ai_first
         asking, self.asking = self.asking, None                       # "Export: Media, Captions. Which one?"
         if asking and time.time() - asking[1] < 30 and asking[0](intent):
             return intent
-        talking = intent.action == "talk" or self.talking()
-        if talking and self.converse(text, intent):
-            return intent
-        local_only = talking or intent.action in LOCAL_ONLY or intent.action == "yes" or (
-            intent.action == "custom" and "run" in self.commands[intent.target])
-        ai_tried = ai_first and self.ai_handles_everything() and not local_only
-        if ai_tried and self.ask_ai(text, offline_ok=True):
+        self.ai_tried = False
+        if any(s.first(self, text, intent) for s in self.skills_on("first")):   # the AI: conversation, mode "always"
             return intent
         if not self.on(FEATURE.get(intent.action)):
             self.say(self.cfg["assistant"]["not_understood"])
@@ -452,18 +433,14 @@ class Assistant:
             if confirm and time.time() - confirm[1] < 30:
                 self.last_answer = None
                 confirm[0]()
-            elif ((self.ai_question and time.time() - self.ai_question[2] < 30)      # "Want me to open News?"
-                  or (self.last_answer and time.time() - self.last_answer[2] < 30
-                      and OFFER.search(self.last_answer[1]))):                  # "…if you'd like." "yes please"
-                self.ask_ai(text)
-            else:                                  # a "yeah" in the room, nothing was asked: say nothing
-                print("  (yes, but nothing to confirm)")
+            elif not any(s.unknown(self, text, intent) for s in self.skills_on("unknown")):   # the AI offered something?
+                print("  (yes, but nothing to confirm)")   # a "yeah" in the room, nothing was asked: say nothing
         elif intent.action in ("open", "close"):
             app = self.apps.resolve(intent.target)
             if any(s.fallback(self, intent, text, app) for s in self.skills_on("fallback")):
                 pass                               # "run add artwork" (shortcuts), "export media" (menus)
-            elif not app and intent.fallback and self.on("ai") and not ai_tried:
-                self.ask_ai(text)                  # not a command we know: let the AI try
+            elif not app and intent.fallback and any(s.unknown(self, text, intent) for s in self.skills_on("unknown")):
+                pass                               # not a command we know: the AI tried
             elif not app:
                 self.say(f"I can't find {intent.target}")
             elif intent.action == "open":
@@ -505,11 +482,6 @@ class Assistant:
             self.goodnight(confirm=False)
         elif intent.action in skills.BY_ACTION:     # weather, music, volume… (mini/skills/)
             skills.BY_ACTION[intent.action].handle(self, intent)
-        elif intent.action == "ask":
-            if ai_tried or not intent.target:     # the AI already had its go
-                self.say(self.cfg["assistant"]["not_understood"] if intent.target else "What's your question?")
-            else:
-                self.ask_ai(intent.target)
         elif intent.action == "undo":
             self.undo()
         elif intent.action == "help":
@@ -561,203 +533,9 @@ class Assistant:
         self.pending_confirm, self.last_answer = (action, time.time()), None   # "yes" is for this now
         self.say(f"{question} Say yes to confirm.")
 
-    # ── AI ──
-    def ai_command_ok(self, command: str) -> bool:
-        """Only commands you could say yourself, and never goodnight or your `run` commands."""
-        intent = parse(command, self.phrases)
-        if intent.action in (*LOCAL_ONLY, "unknown", "ask", "talk", "hello") or not self.on(FEATURE.get(intent.action)):
-            return False
-        if intent.action == "custom":
-            return "run" not in self.commands[intent.target]
-        if intent.action in ("open", "close"):
-            return not intent.fallback and self.apps.resolve(intent.target) is not None
-        if (skill := skills.BY_ACTION.get(intent.action)) and skill.ai_ok:
-            return skill.ai_ok(command, self)
-        return True
-
-    def ai_prompt(self, text: str = "") -> str:
-        """The full prompt for a one-off AI request. To save tokens, only the apps and menu items
-        that look like what was said go along (not all 100 apps and 300 menu items)."""
-        custom = [n for n, c in self.commands.items() if "run" not in c]
-        name = self.cfg["assistant"]["name"]
-        return (f"You are {name}, a voice assistant on a Mac. The user's words come from speech recognition "
-                "and may be misheard; guess what they meant. Reply with JSON only: "
-                '{"command": "...", "answer": "..."}.\n'
-                "If they want something done that is in the command list, put it in \"command\" exactly as "
-                "written there (fill in <app>, <time>, <message>) and leave \"answer\" empty. Otherwise leave "
-                f"\"command\" empty and put a reply in \"answer\": {self.answer_size()[0]}, written to be "
-                "spoken aloud (no lists, markdown or emoji). If you don't know, say so briefly. "
-                "Only if you really can't tell what they want, ask one short question back, ending "
-                "with a question mark (the user can answer it). If the words are garbled or clearly not meant for you (background talk, TV), "
-                "leave both empty.\n\n"
-                f"Commands: {self.ai_commands()}, {', '.join(f'{c} mode' for c in custom)}, open <app>, close <app>.\n"
-                f"Apps: {', '.join(relevant(text, self.apps.apps, 12))}." + self.personal(text))
-
-    def ai_commands(self) -> str:
-        """One way to say each command, for the AI (every variant would cost tokens for nothing): Mini's
-        own and those of the skills that are on. Never goodnight: the AI may not run it."""
-        return ", ".join(s.AI for s in self.skills_on("AI"))
-
-    def personal(self, text: str | None = "") -> str:
-        """What the AI should know about you and what just happened, so "close it" and "what
-        should I cook" fit: what the skills that are on add (shortcuts, the app in front, memory,
-        news), and the last app."""
-        out = "".join(s.prompt(self, text) for s in self.skills_on("prompt"))
-        if self.last_app:
-            out += f"\nThe last app the user opened or closed: {self.last_app} (\"it\" may mean that)."
-        return out
-
     def sentences_now(self) -> list[str]:
         """Sentences the grammar should know for the next command only: the front app's menus."""
         return [p for s in self.skills_on("grammar_now") for p in s.grammar_now(self)]
-
-    def ask_ai(self, text: str, offline_ok: bool = False) -> bool:
-        """The AI answers or picks a command. With `offline_ok`, returns False (and says nothing)
-        when no AI could be reached or it made nothing of it, so the caller handles it locally."""
-        if not self.on("ai"):
-            self.say(self.cfg["assistant"]["not_understood"])
-            return True
-        if self.recent and "heard" in self.recent[-1]:
-            self.recent[-1]["action"] = "ai"        # the panel shows "Asked AI"
-            self.save_state(recent=list(self.recent))
-        asked = text
-        if self.ai_question and time.time() - self.ai_question[2] < 60:   # the answer to its question
-            asked = f'(Earlier the user said "{self.ai_question[0]}" and you asked "{self.ai_question[1]}".) {text}'
-        elif self.last_answer and time.time() - self.last_answer[2] < 60:   # a follow-up question
-            asked = f'(Earlier the user said "{self.last_answer[0]}" and you answered "{self.last_answer[1]}".) {text}'
-        self.ai_question = self.last_answer = None
-        reply, spoken = self.ask_spoken(self.ai_prompt(asked), asked, self.answer_size()[1])
-        if reply is None and spoken:
-            return True
-        if reply is None:
-            if offline_ok:
-                return False
-            self.say("Sorry, I couldn't reach the AI.")
-            return True
-        print(f"  AI: {reply}")
-        if reply["command"] and self.ai_command_ok(reply["command"]):
-            self.handle_unlocked(reply["command"])
-        elif reply["answer"]:
-            if not spoken:
-                self.say(reply["answer"])
-            if reply["answer"].rstrip().endswith("?"):    # it asked something: voice listens for the answer
-                self.ai_question = (text, reply["answer"], time.time())
-            else:                                         # you may ask on about it, no wake word
-                self.last_answer = (text, reply["answer"], time.time())
-        elif offline_ok:
-            return False
-        elif reply["command"]:       # a command it may not run (goodnight) or that doesn't exist
-            self.say(self.cfg["assistant"]["not_understood"])
-        else:                        # the AI thinks it wasn't meant for us (talk in the room, a call): stay quiet
-            print("  (AI: not meant for me, staying quiet)")
-        return True
-
-    def ask_spoken(self, system: str, text, max_tokens: int = 300) -> tuple[dict | None, bool]:
-        """ai.ask, speaking the answer sentence by sentence while the AI is still writing it.
-        Returns (reply, spoken): spoken = the answer has been said already."""
-        feed, out = ai.AnswerFeed(), {}
-
-        def work():
-            try:
-                out["reply"] = ai.ask(self.cfg.get("ai", {}), system, text, max_tokens=max_tokens,
-                                      on_usage=self.count_ai, on_answer=feed.update)
-            finally:
-                feed.close()
-        self.lap("ai")
-        worker = threading.Thread(target=work, daemon=True)
-        worker.start()
-        wait = threading.Timer(3.0, self.say, ["One moment."])   # only if the answer takes a while
-        wait.start()
-        feed.started.wait()
-        wait.cancel()
-        if feed.streamed():
-            self.lap("ai_first")
-            self.say(feed.sentences())
-        worker.join()
-        self.lap("ai_done")
-        return out.get("reply"), feed.streamed()
-
-    # ── conversation ("let's talk") ──
-    def talking(self) -> bool:
-        if self.talk and time.time() - self.talk["last"] > TALK_IDLE:
-            self.talk = None                       # idle too long: forget it
-        return self.talk is not None
-
-    def converse(self, text: str, intent: Intent) -> bool:
-        """Starts, ends or continues the conversation. False: a real command ("pause the music"),
-        handled as usual without the AI; the conversation goes on after it."""
-        if intent.action == "talk":
-            if not self.on("ai"):
-                self.say("Talking needs the AI. Turn it on in the panel, under Settings, AI.")
-                return True
-            self.talk = {"history": [], "summary": "", "last": time.time()}
-            self.say("Sure. What's on your mind?")
-            return True
-        if intent.action == "cancel" or normalize(text) in TALK_END:
-            self.talk = None
-            self.say("Okay, talk later.")
-            return True
-        self.talk["last"] = time.time()
-        if intent.action not in ("unknown", "ask", "hello") and not intent.fallback:
-            return False
-        self.chat(intent.target if intent.action == "ask" and intent.target else text)
-        return True
-
-    def answer_size(self) -> tuple[str, int, int]:
-        """[ai] answer_length: what the AI is told, and the token caps for a question and a conversation turn."""
-        return ANSWER_LENGTH.get(self.cfg.get("ai", {}).get("answer_length", "normal"), ANSWER_LENGTH["normal"])
-
-    def talk_prompt(self) -> str:
-        """Short on purpose: no command list. If the AI wants to act, chat() asks again with it."""
-        name = self.cfg["assistant"]["name"]
-        prompt = (f"You are {name}, a voice assistant on a Mac, in a spoken conversation. The user's words come "
-                  "from speech recognition and may be misheard; guess what they meant. Reply with JSON only: "
-                  '{"command": "", "answer": "..."}. "answer": ' + self.answer_size()[0] + ", written to be spoken "
-                  "aloud (no lists, markdown or emoji). If they want something done on the Mac (an app, music, "
-                  'a reminder, a menu item), put it in "command" in a few plain words, like "pause the music", '
-                  'and leave "answer" empty. If the words are garbled or not meant for you, leave both empty.')
-        if self.talk and self.talk["summary"]:
-            prompt += f" Earlier they asked: {self.talk['summary']}."
-        return prompt + self.personal(None)      # None: a conversation (no app context, to save tokens)
-
-    def trim_talk(self) -> None:
-        """Keep the last few messages word for word; older questions become a one-line summary
-        (no extra AI call). The history always starts with the user, as Claude requires."""
-        t = self.talk
-        h = t["history"]
-        while len(h) > 1 and (len(h) > TALK_KEEP or sum(len(m["content"]) for m in h) > TALK_CHARS
-                              or h[0]["role"] != "user"):
-            old = h.pop(0)
-            if old["role"] == "user":
-                t["summary"] = f"{t['summary']}; {old['content']}".strip("; ")[-TALK_SUMMARY:]
-
-    def chat(self, text: str) -> None:
-        """One conversation turn: the short prompt plus the small history."""
-        if self.recent and "heard" in self.recent[-1]:
-            self.recent[-1]["action"] = "ai"        # the panel shows "Asked AI"
-        t = self.talk
-        t["history"].append({"role": "user", "content": text})
-        self.trim_talk()
-        reply, spoken = self.ask_spoken(self.talk_prompt(), t["history"], self.answer_size()[2])
-        t["last"] = time.time()
-        if reply is None:
-            self.talk = None
-            self.say("Sorry, I couldn't reach the AI, so I can't talk right now.")
-            return
-        print(f"  AI (talk, {len(self.talk_prompt()) + sum(len(m['content']) for m in t['history'])} chars sent): {reply}")
-        if reply["command"] and self.ai_command_ok(reply["command"]):
-            t["history"].append({"role": "assistant", "content": f"(did: {reply['command']})"})
-            self.handle_unlocked(reply["command"])
-        elif reply["command"]:                     # wants to act, but not in words Mini knows:
-            t["history"].pop()                     # ask once more with the full command list
-            self.ask_ai(text)
-        elif reply["answer"]:
-            t["history"].append({"role": "assistant", "content": reply["answer"]})
-            if not spoken:
-                self.say(reply["answer"])
-        else:
-            t["history"].pop()
-            self.say(self.cfg["assistant"]["not_understood"])
 
     def start_background(self) -> None:
         """Time-based checks and the HTTP endpoint, if their features are on."""
@@ -827,7 +605,7 @@ class Assistant:
             print(f"📞 not a call ({self.in_call}): wake word on")
             self.call_ignored, self.in_call = self.in_call, ""
 
-    # ── usage: AI tokens, Apple Maps and weather requests per day (state.json, 30 days) ──
+    # ── usage: AI tokens (the AI module), Apple Maps and weather requests per day (state.json, 30 days) ──
     def count(self, kind: str, provider: str = "", tokens: tuple[int, int] = (0, 0)) -> None:
         with self.state_lock:
             days = self.state.setdefault("usage", {})
@@ -841,9 +619,6 @@ class Assistant:
             for old in sorted(days)[:-30]:
                 del days[old]
         self.save_state()
-
-    def count_ai(self, provider: str, tokens_in: int, tokens_out: int) -> None:
-        self.count("ai", provider, (tokens_in, tokens_out))
 
     def usage(self) -> dict:
         """Per day, newest first, with an estimated cost from [ai.prices] (USD per million tokens)."""
@@ -1181,7 +956,7 @@ class Assistant:
                 print(f"  (free listening heard {free!r})")
                 if len(free.split()) >= 2:      # a real command the grammar missed, or a question for the AI
                     # Unknown words may still be a menu item ("export media") or a shortcut name.
-                    keep = self.on("ai") or self.on("menus") or self.shortcuts or self.is_command(free)
+                    keep = self.skills_on("unknown") or self.on("menus") or self.shortcuts or self.is_command(free)
                     if commands_only:
                         keep = self.is_command(free)
                     return free if keep else ""

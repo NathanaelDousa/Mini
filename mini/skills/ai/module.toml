@@ -1,0 +1,5 @@
+name = "ai"
+label = "AI"
+about = "Questions and conversation, by the AI you pick (off: fully offline)"
+default = false
+online = false

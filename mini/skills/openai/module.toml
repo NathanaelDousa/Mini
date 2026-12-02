@@ -3,3 +3,4 @@ label = "ChatGPT"
 about = "OpenAI's AI for questions (needs an API key; sends what you ask online)"
 default = true
 online = true
+needs = ["ai"]

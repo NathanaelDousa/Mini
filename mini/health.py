@@ -12,7 +12,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import ai, skills
+from . import skills
 
 PRIVACY = "x-apple.systempreferences:com.apple.preference.security?Privacy_"
 from .paths import DATA
@@ -64,12 +64,6 @@ def checks(a) -> list[dict]:
         ok = automation(app, start=app == "System Events")       # a background helper: fine to start
         out.append(item(f"Automation: {app}", ok, why if ok else "not allowed" if ok is False else f"couldn't check ({app} not running?)",
                         f"Allow Terminal (or Mini) to control {app} under Automation.", PRIVACY + "Automation"))
-    if a.on("ai"):
-        for p in a.cfg.get("ai", {}).get("providers", []):
-            ok = ai.ready(p)
-            out.append(item(f"AI: {p}", ok, ("running" if p == "ollama" else "key saved") if ok else
-                            ("not running" if p == "ollama" else "no key"),
-                            "Install and start it from ollama.com." if p == "ollama" else "Add a key under Settings, AI."))
     have = {s.NAME for s in skills.SKILLS if s.voice}
     piper, kok = "piper" in have, "kokoro" in have
     tts = a.cfg["assistant"].get("tts", "auto")

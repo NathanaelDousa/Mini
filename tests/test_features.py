@@ -213,8 +213,8 @@ helpers.run = real_run
 # ── usage: tokens per provider, maps and weather per day, 30 days, estimated cost ──
 b.state = {"usage": {f"2026-10-{d:02d}": {"weather": 1} for d in range(1, 32)}}
 b.cfg["ai"]["prices"] = {"deepseek": [1.0, 2.0]}
-b.count_ai("deepseek", 1000, 500)
-b.count_ai("deepseek", 1000, 500)
+b.count("ai", "deepseek", (1000, 500))
+b.count("ai", "deepseek", (1000, 500))
 b.count("maps")
 u = b.usage()
 today = u["days"][0]

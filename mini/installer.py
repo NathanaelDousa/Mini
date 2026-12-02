@@ -18,7 +18,9 @@ from .paths import DATA
 def modules() -> dict[str, object]:
     """{folder name: module} for every module with a switch of its own, installed or not (the call pause is
     part of the wake word). A voice or AI provider with nothing to install isn't listed: it's picked in Settings."""
+    names = {s.NAME for s in commands.ALL}
     return {s.NAME: s for s in commands.ALL if s.MODULE and s.FEATURE not in settings.CORE_FEATURES
+            and not (s.FEATURE != s.NAME and s.FEATURE in names)        # part of another's switch (aimodel: ai)
             and (s.MODULE.get("pip") or s.MODULE.get("models") or not (s.voice or s.chat))}
 
 
