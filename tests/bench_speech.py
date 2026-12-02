@@ -157,7 +157,7 @@ class Bench:
         a = self.a
         self.handled.clear()
         self.log = {}
-        a.talk = a.ai_question = a.pending_confirm = a.menu_choice = None
+        a.talk = a.ai_question = a.pending_confirm = a.asking = None
         with a.q.mutex:
             a.q.queue.clear()
         self.later = blocks(np.concatenate([then, silence(2.0)])) if then is not None else []

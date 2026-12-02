@@ -13,7 +13,7 @@ from pathlib import Path
 from .skills import SKILLS
 
 # Mini's own switches, then one per installed skill (a skill that isn't installed has none)
-CORE_FEATURES = ["apps", "goodnight", "wake", "ai", "shortcuts", "menus", "http"]
+CORE_FEATURES = ["apps", "goodnight", "wake", "ai", "http"]
 FEATURES = CORE_FEATURES + [s.FEATURE for s in SKILLS if s.FEATURE not in CORE_FEATURES]
 PROVIDERS = [s.NAME for s in SKILLS if s.chat]         # the AI providers that are installed
 

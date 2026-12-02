@@ -1,0 +1,6 @@
+name = "menus"
+label = "App menus"
+about = "“Save”, “export media”: menus of the app in front"
+default = true
+online = false
+permissions = ["Accessibility"]

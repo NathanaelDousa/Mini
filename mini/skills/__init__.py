@@ -29,11 +29,18 @@ Optional (commands.OPTIONAL fills in what's left out). The functions only run wh
   SETTINGS    {config group: rules} the panel may change, checked like settings.EDITABLE
   installed() -> bool                its model or package is present (False: the skill isn't loaded)
   tick(a, now)                       every second, from the background thread (now = time.time())
-  prompt(a, text) -> str             context for the AI prompt ("" for none)
-  ai_ok(command) -> bool             may the AI run this command of yours? (default: yes)
+  prompt(a, text) -> str             context for the AI prompt ("" for none); text is None in a conversation
+  ai_ok(command, a) -> bool          may the AI run this command of yours? (default: yes)
   woken(a)                           a clap just woke the Mac (welcome)
   status(a) -> dict                  merged into GET /status, for the panel
   health(a) -> list                  rows for the Health card (health.item(...))
+  fallback(a, intent, text, app) -> bool   "open <words>" that may be yours ("run add artwork", "export
+                                     media"); app = the app those words name ("" if none). True: handled.
+                                     Tried by ORDER, before the AI gets words Mini doesn't know
+  grammar(a) -> list                 grammar sentences known at start-up (your shortcuts' names)
+  grammar_now(a) -> list             grammar sentences for the next command only (the front app's menus)
+A skill that asked something ("Which one?") sets a.asking = (answer(intent) -> handled?, time.time()):
+the next sentence goes there first. a.from_ai: the command being handled is the AI's pick.
 
 A voice module (kokoro, piper) has no parse/handle; it declares:
   voice(a, pick=None) -> engine | None   the voice to speak with for [assistant] tts (None: not this one);

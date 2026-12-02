@@ -23,18 +23,10 @@ what can you do|what can i say|help|what are your commands
 let's talk|let's chat|talk to me|conversation mode|that's all|that's it|bye|goodbye|stop talking
 yes|yes please|yeah|yeah please|yep|sure|go ahead|confirm|do it|no|no thanks
 and|then|and then|also
-save|save as|undo|redo|copy|paste|cut|select all|find|print|duplicate|new tab|close tab|new window|close window|new folder|zoom in|zoom out|enter full screen|minimize|reload page|show all tabs|bold|italic|underline
 """.replace("\n", "|").strip("|").split("|")
 # Starts of commands whose rest can be any words: the grammar hears the start, then the
 # audio is re-read without a grammar (see FREE_TEXT in main.py).
-FREE_STARTS = ["ask", "ask you", "question"]
-# "click export media", "run add artwork": the rest is a menu item or shortcut name.
-MENU_STARTS = ["click", "click on", "choose", "menu"]
-SHORTCUT_STARTS = ["run shortcut", "run the shortcut", "shortcut"]
-# Said on their own, these click the menu item of the same name in the app in front.
-MENU_WORDS = {"save", "save as", "undo", "redo", "copy", "paste", "cut", "select all", "find", "print", "duplicate",
-              "new tab", "close tab", "new window", "close window", "new folder", "zoom in", "zoom out",
-              "enter full screen", "minimize", "reload page", "show all tabs", "bold", "italic", "underline"}
+FREE_STARTS = ["ask", "ask you", "question"]          # the skills add theirs ("click", "run shortcut")
 
 
 # Ways to say "switch to a mode": "let's go into chill mode", "switch to work mode".
@@ -51,13 +43,12 @@ def grammar_phrases(app_names: list[str], custom: list[str], extra: list[str] = 
         out += [name, f"open {name}", f"open the {name}", f"launch {name}", f"start {name}",
                 f"close {name}", f"quit {name}", f"and {name}"]      # "close photoshop and spotify"
     out += [f"{s} {c}" for s in MODE_STARTS for c in custom]
-    starts = FREE_STARTS + MENU_STARTS + SHORTCUT_STARTS
-    out += [f"{s} [unk]" for s in starts]
+    out += [f"{s} [unk]" for s in FREE_STARTS]
     return out
 
 
 # Commands whose words after the start can be anything (the grammar hears those as [unk]).
-OPEN_ENDED = tuple(FREE_STARTS + MENU_STARTS + SHORTCUT_STARTS)
+OPEN_ENDED = tuple(FREE_STARTS)
 
 
 def snap(heard: str, phrases: list[str], cutoff: float = 75) -> str:
@@ -76,9 +67,6 @@ HELP = {
     "apps": ("Apps", "Open and close apps by name", "open and close apps",
              ["open photoshop", "close spotify", "close photoshop and spotify"]),
     "goodnight": ("Goodnight", "Closes apps, mutes, screen off", "shut everything down for the night", ["goodnight", "shut down"]),
-    "menus": ("App menus", "“Save”, “export media”: menus of the app in front", "click app menus",
-              ["save", "click export media", "zoom in"]),
-    "shortcuts": ("Shortcuts", "Run your Apple Shortcuts by name", "run your Apple Shortcuts", ["run shortcut add artwork"]),
     "ai": ("AI", "Questions and conversation", "answer questions and talk",
            ["ask how many frames is three seconds", "let's talk", "use deepseek pro", "which ai are you using"]),
 }
@@ -168,7 +156,7 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
              "shut it all down", "goodnight mode", "good night mode", "shut down", "shutdown"}:
         return Intent("goodnight")
 
-    for skill in SKILLS:                             # reminders, maps, projects (ORDER < 50)
+    for skill in SKILLS:                             # reminders, maps, projects, shortcuts, menus (ORDER < 50)
         if skill.ORDER < 50 and (intent := skill.parse(t, guard)):
             return intent
     if t in {"hello", "hi", "thanks", "thank you"}:
@@ -176,17 +164,7 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
     if t in {"what can you do", "what can i say", "help", "what are your commands", "what do you do"}:
         return Intent("help")
     if t in {"undo that", "undo the last thing", "undo what you did", "take that back", "undo it"}:
-        return Intent("undo")              # plain "undo" stays the menu item of the app in front
-
-    # In-app control: menu items of the app in front, and Apple Shortcuts
-    if t in MENU_WORDS:
-        return Intent("menu", t)
-    m = re.match(r"^(?:click(?: on)?|choose|menu)\s+(?:the )?(.+)$", t)
-    if m:
-        return Intent("menu", m.group(1))
-    m = re.match(r"^(?:run )?(?:the )?shortcut\s+(.+)$", t)
-    if m:
-        return Intent("shortcut", m.group(1))
+        return Intent("undo")              # plain "undo" stays the menu item of the app in front (skill menus)
 
     for skill in SKILLS:                             # weather, music, volume… (mini/skills/)
         if skill.ORDER >= 50 and (intent := skill.parse(t, guard)):
@@ -221,7 +199,7 @@ OPTIONAL = {"HELP": None, "PHRASES": [], "STARTS": [], "WORDS": {}, "AI": "", "A
             "FREE_TEXT": set(), "LOCAL_ONLY": set(), "SETTINGS": {}, "installed": lambda: True,
             "tick": None, "prompt": None, "status": None, "health": None, "woken": None,
             "voice": None, "VOICES": {}, "chat": None, "KEY": "", "ready": None, "models": None,
-            "SPOKEN": [], "KNOWN": []}
+            "SPOKEN": [], "KNOWN": [], "fallback": None, "grammar": None, "grammar_now": None}
 SKILLS = [importlib.import_module(f"{__package__}.skills.{m.name}")
           for m in sorted(pkgutil.iter_modules([str(Path(__file__).with_name("skills"))]), key=lambda m: m.name)]
 for _s in SKILLS:

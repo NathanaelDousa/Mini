@@ -271,7 +271,7 @@ def add(a, text: str) -> None:
         a.mac.add_apple_reminder(r.message, r.due - time.time())
 
 
-def ai_ok(command: str) -> bool:
+def ai_ok(command: str, a=None) -> bool:
     """The AI may only set a reminder whose time Mini can read."""
     return parse_reminder(command) is not None
 

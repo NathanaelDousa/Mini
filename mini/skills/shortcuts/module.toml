@@ -1,0 +1,5 @@
+name = "shortcuts"
+label = "Shortcuts"
+about = "Run your Apple Shortcuts by name"
+default = true
+online = false
