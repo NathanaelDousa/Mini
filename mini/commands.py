@@ -220,7 +220,8 @@ OPTIONAL = {"HELP": None, "PHRASES": [], "STARTS": [], "WORDS": {}, "AI": "", "A
             "parse": lambda t, guard=True: None, "handle": None, "ORDER": 50, "ai_ok": None,
             "FREE_TEXT": set(), "LOCAL_ONLY": set(), "SETTINGS": {}, "installed": lambda: True,
             "tick": None, "prompt": None, "status": None, "health": None, "woken": None,
-            "voice": None, "VOICES": {}}
+            "voice": None, "VOICES": {}, "chat": None, "KEY": "", "ready": None, "models": None,
+            "SPOKEN": [], "KNOWN": []}
 SKILLS = [importlib.import_module(f"{__package__}.skills.{m.name}")
           for m in sorted(pkgutil.iter_modules([str(Path(__file__).with_name("skills"))]), key=lambda m: m.name)]
 for _s in SKILLS:

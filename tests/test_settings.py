@@ -16,8 +16,8 @@ import tomllib
 from mini import settings
 
 check("settings: AI order and model can be changed",
-      settings.check({"ai": {"providers": ["claude", "deepseek"], "deepseek": {"model": "deepseek-flash"}}}),
-      {"ai": {"providers": ["claude", "deepseek"], "deepseek": {"model": "deepseek-flash"}}})
+      settings.check({"ai": {"providers": ["ollama", "deepseek"], "deepseek": {"model": "deepseek-flash"}}}),
+      {"ai": {"providers": ["ollama", "deepseek"], "deepseek": {"model": "deepseek-flash"}}})
 for bad, why in [({"http": {"token": "x"}}, "the HTTP token"), ({"http": {"host": "0.0.0.0"}}, "the HTTP host"),
                  ({"features": {"ai": "yes"}}, "a non-boolean switch"), ({"ai": {"providers": ["evil"]}}, "an unknown provider"),
                  ({"assistant": {"rate": 9999}}, "a silly speed"), ({"assistant": {"name": "a\nb"}}, "multi-line text"),

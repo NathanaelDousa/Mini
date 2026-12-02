@@ -15,6 +15,7 @@
   POST /call {"ignore": true}   "not in a call": the wake word comes back on (until that app lets go of the mic)
   POST /suggest {"q": "damrak 1", "near": "..."}  -> ["Damrak 1, Amsterdam, Netherlands", …] (Apple Maps)
   GET  /commands  everything you can say, per feature (the panel's Commands page)
+  GET  /models?provider=deepseek  {"models": ["deepseek-flash", ...]}: the models it offers, for the panel
   GET  /modules   the installed skills: [{"name", "feature", "on", "label", "about", "settings", "kinds"}]
   GET  /health    [{"name": "Microphone", "ok": true, "detail": "...", "fix": "...", "open": "..."}, ...]
   GET  /setup     live mic level, the last loud sound (clap or not) and the last wake phrase heard
@@ -28,6 +29,7 @@ phone over Tailscale), a token is required on every request except the panel pag
 from __future__ import annotations
 
 import hmac
+import urllib.parse
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -85,6 +87,10 @@ def start(app, host: str = "127.0.0.1", port: int = 8765, token: str = "") -> Th
             elif path == "/settings":
                 if not self.refused():
                     self.reply(200, app.settings())
+            elif path == "/models":
+                if not self.refused():
+                    query = urllib.parse.parse_qs(self.path.partition("?")[2])
+                    self.reply(200, {"models": ai.models(app.cfg.get("ai", {}), query.get("provider", [""])[0])})
             elif path == "/modules":
                 if not self.refused():
                     self.reply(200, {"modules": app.modules()})

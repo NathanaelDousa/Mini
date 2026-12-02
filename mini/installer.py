@@ -16,9 +16,9 @@ from .main import ROOT, load_config
 
 def modules() -> dict[str, object]:
     """{folder name: module} for every module with a switch of its own, installed or not (the call pause is
-    part of the wake word). A voice with nothing to install isn't listed: it's picked in Settings."""
+    part of the wake word). A voice or AI provider with nothing to install isn't listed: it's picked in Settings."""
     return {s.NAME: s for s in commands.ALL if s.MODULE and s.FEATURE not in settings.CORE_FEATURES
-            and (s.MODULE.get("pip") or s.MODULE.get("models") or not s.voice)}
+            and (s.MODULE.get("pip") or s.MODULE.get("models") or not (s.voice or s.chat))}
 
 
 def line(name: str, s) -> str:
@@ -38,8 +38,8 @@ def choose(names: list[str] | None, also=(), without=()) -> dict[str, bool]:
         sys.exit(f"Unknown feature: {', '.join(sorted(unknown))}. Choose from: {', '.join(mods)}")
     was = {n: features.get(s.FEATURE, s.MODULE.get("default", True)) for n, s in mods.items()}
     was |= {n: True for n in also} | {n: False for n in without}
-    if names is not None:                        # a voice not named stays as it was (Piper stays on)
-        on = {n: n in names or (was[n] and bool(s.voice)) for n, s in mods.items()}
+    if names is not None:                        # a voice or AI not named stays as it was (Piper stays on)
+        on = {n: n in names or (was[n] and bool(s.voice or s.chat)) for n, s in mods.items()}
     elif not sys.stdin.isatty():                 # a script: keep what's set
         if not (also or without):
             return {}

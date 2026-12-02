@@ -73,17 +73,13 @@ if [ ! -d "models/$MODEL" ]; then
   unzip -q "models/$MODEL.zip" -d models && rm "models/$MODEL.zip"
 fi
 
-# Optional: Claude as the AI ([ai] in config.toml). ChatGPT and DeepSeek need nothing extra.
-if [[ " $* " == *" --claude "* ]]; then
-  echo "▶ Installing the Anthropic SDK for Claude..."
-  ./.venv/bin/pip install anthropic -q
-fi
-
 # Features: a checklist from each skill's module.toml (or --features), saved to config.local.toml.
 # Then what the chosen ones need: Python packages, and downloads (each asked about first).
-# The voices are modules too: --kokoro adds Kokoro, --no-piper leaves out Piper (without it Mini uses the macOS voice).
+# Voices and AI providers are modules too: --kokoro adds Kokoro, --claude the Anthropic SDK for Claude
+# (ChatGPT, DeepSeek and Ollama need nothing extra), --no-piper leaves out Piper (then Mini uses the macOS voice).
 ALSO=""; WITHOUT=""
 [[ " $* " == *" --kokoro "* ]] && ALSO="kokoro"
+[[ " $* " == *" --claude "* ]] && ALSO="${ALSO:+$ALSO,}claude"
 [[ " $* " == *" --no-piper "* ]] && WITHOUT="piper"
 ./.venv/bin/python -m mini.installer choose $FEATURES --also="$ALSO" --without="$WITHOUT"
 while read -r kind a b c d; do

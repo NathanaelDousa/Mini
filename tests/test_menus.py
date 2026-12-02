@@ -144,7 +144,8 @@ closed = socket.socket(); closed.bind(("127.0.0.1", 0)); dead = f"http://127.0.0
 reply = ai.ask({"providers": ["ollama", "deepseek"], "ollama": {"url": dead},
                 "deepseek": {"model": "deepseek-chat", "url": url}}, "system", "hello")
 check("AI: Ollama not running -> the next provider", reply, {"command": "", "answer": "hi"})
-check("AI: Ollama running? (fake server has no /api/tags; closed port)", (ai.ollama_running(url), ai.ollama_running(dead)), (False, False))
+from mini.skills import ollama
+check("AI: Ollama running? (fake server has no /api/tags; closed port)", (ollama.ready(url), ollama.ready(dead)), (False, False))
 for name, pc in [("deepseek", {"model": "deepseek-chat", "url": url}), ("ollama", {"model": "llama3.2:3b", "url": url})]:
     feed, used = ai.AnswerFeed(), []
     reply = ai.ask({"providers": [name], name: pc}, "system", "hello", on_answer=feed.update,

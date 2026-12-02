@@ -997,7 +997,7 @@
   };
 
   const PROVIDER_NAMES = { ollama: ["Ollama", "On this Mac, free"], claude: ["Claude", "Anthropic"], openai: ["ChatGPT", "OpenAI"], deepseek: ["DeepSeek", "DeepSeek"] };
-  let order = [], enabled = new Set(), tts = "auto";
+  let order = [], enabled = new Set(), tts = "auto", modelsOf = {};
   const options = (sel, items, current) => {
     sel.innerHTML = items.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join("");
     sel.value = current;
@@ -1041,9 +1041,11 @@
       `<label class="switch"><span><b>${t}</b><small>${d}</small></span><input type="checkbox" data-f="${k}" ${v.features[k] ? "checked" : ""}></label>`).join("") + "</div>";
     $("sAi").checked = v.features.ai;
     $("sAiMode").value = v.ai.mode || "fallback";
+    v.ai.providers = v.ai.providers.filter(p => p in conf.keys);     // one that isn't installed isn't shown
     enabled = new Set(v.ai.providers);
-    order = [...v.ai.providers, ...Object.keys(PROVIDER_NAMES).filter(p => !enabled.has(p))];
+    order = [...v.ai.providers, ...Object.keys(conf.keys).filter(p => !enabled.has(p))];
     providers();
+    Object.keys(conf.keys).filter(p => !modelsOf[p]).forEach(loadModels);
     saved = JSON.parse(JSON.stringify(v));             // what the form started with, to save only changes
     saved.clap = { double: v.clap.double ?? "wake", triple: v.clap.triple ?? "", threshold: v.clap.threshold ?? 0.3 };
     saved.assistant.tts = v.assistant.tts || "auto";
@@ -1099,10 +1101,16 @@
       b.disabled = false; b.textContent = "Listen";
     }
   });
+  // Each provider's models (from its API, or the ones Mini knows), as the Model field's suggestions.
+  // Typing any other name still works: that's the "custom" choice.
+  const loadModels = p => fetch(`/models?provider=${p}`, { headers }).then(r => r.json()).then(j => {
+    modelsOf[p] = j.models || [];
+    const list = $(`models-${p}`); if (list) list.innerHTML = modelsOf[p].map(m => `<option value="${esc(m)}">`).join("");
+  }).catch(() => {});
   function providers() {
     const v = conf.values.ai;
     $("sProviders").innerHTML = order.map((p, i) => {
-      const [name, by] = PROVIDER_NAMES[p], on = enabled.has(p), key = conf.keys[p];
+      const [name, by] = PROVIDER_NAMES[p] || [p, p], on = enabled.has(p), key = conf.keys[p];
       const effort = p === "claude" ? `<select data-effort aria-label="Claude effort">${["low", "medium", "high"].map(x =>
         `<option ${x === (v.claude.effort || "low") ? "selected" : ""}>${x}</option>`).join("")}</select>` : "";
       return `<div class="provider ${on ? "" : "off"}" data-p="${p}">
@@ -1111,7 +1119,8 @@
         <div class="order"><button type="button" data-up ${i ? "" : "disabled"} aria-label="Move ${name} up">${icon("chevup")}</button>
           <button type="button" data-down ${i < order.length - 1 ? "" : "disabled"} aria-label="Move ${name} down">${icon("chevdown")}</button></div>
         <div class="grid2">
-          <div class="field"><span>Model${p === "claude" ? " and effort" : ""}</span><div class="inline"><input data-model value="${esc(v[p].model || "")}" placeholder="model" aria-label="${name} model">${effort}</div></div>
+          <div class="field"><span>Model${p === "claude" ? " and effort" : ""}</span><div class="inline"><input data-model list="models-${p}" value="${esc(v[p].model || "")}" placeholder="pick or type a model" aria-label="${name} model">${effort}</div>
+            <datalist id="models-${p}">${(modelsOf[p] || []).map(m => `<option value="${esc(m)}">`).join("")}</datalist></div>
           ${p === "ollama" ? `<p class="msg">No key needed: it runs on this Mac and nothing leaves it. ${key ? "" : "Install it from ollama.com, then run <code>ollama pull " + esc(v.ollama.model || "llama3.2:3b") + "</code> in Terminal."}</p>` : `<div class="field"><span>API key (saved right away, in the Keychain)</span><div class="inline"><input data-key type="password" placeholder="${key ? "Replace the API key" : "Paste your API key"}" aria-label="${name} API key">
             <button type="button" class="soft" data-savekey>Save key</button></div></div>`}
         </div></div>`;
@@ -1126,8 +1135,8 @@
       const key = row.querySelector("[data-key]").value.trim();
       if (!key) return;
       const res = await fetch("/key", { method: "POST", headers, body: JSON.stringify({ provider: p, key }) });
-      $("sMsg").textContent = res.ok ? `${PROVIDER_NAMES[p][0]} key saved in the Keychain.` : (await res.json()).error;
-      if (res.ok) { conf.keys[p] = true; keepModels(); providers(); }
+      $("sMsg").textContent = res.ok ? `${(PROVIDER_NAMES[p] || [p])[0]} key saved in the Keychain.` : (await res.json()).error;
+      if (res.ok) { conf.keys[p] = true; keepModels(); providers(); loadModels(p); }
     }
   });
   $("sProviders").addEventListener("change", e => {
@@ -1177,11 +1186,11 @@
   function formValues() {
     keepModels();
     const ai = { providers: order.filter(p => enabled.has(p)), mode: $("sAiMode").value, answer_length: $("sLength").value };
-    for (const p of Object.keys(PROVIDER_NAMES)) {
+    for (const p of Object.keys(conf.keys)) {
       const m = conf.values.ai[p].model;
       if (m) ai[p] = { model: m };
     }
-    ai.claude = { ...(ai.claude || {}), effort: conf.values.ai.claude.effort || "low" };
+    if (conf.values.ai.claude) ai.claude = { ...(ai.claude || {}), effort: conf.values.ai.claude.effort || "low" };
     const features = { ai: $("sAi").checked };
     document.querySelectorAll("[data-f]").forEach(x => features[x.dataset.f] = x.checked);
     const form = {

@@ -41,7 +41,17 @@ A voice module (kokoro, piper) has no parse/handle; it declares:
                                      speak(parts, play, stop), wav(text, path), warm() and a repr that says
                                      what it sounds like (cached sound files are named after it)
   VOICES      {name: label} it can choose between ([assistant] kokoro_voice), for the panel
-The installer lists a voice only when it has something to install (pip or models).
+
+An AI provider module (ollama, claude, openai, deepseek) has no parse/handle either; it declares:
+  chat(key, p, system, messages, max_tokens, timeout, on_text) -> (reply, (tokens in, out))
+                                     p = its [ai.<name>] table; on_text(answer so far) when streaming
+  KEY         the environment variable for its API key ("" = needs none); keys live in the Keychain
+  ready() -> bool                    can it answer without a key (Ollama: is it running)
+  models(key, p) -> list             the models it offers, for the panel (from its API)
+  KNOWN       models Mini knows, fastest first ("switch to the faster model"; the list when offline)
+  SPOKEN      how you say its name ("deep seek"), for "use deepseek pro"
+  SETTINGS    {"ai": {"<name>": {"model": str, ...}}}
+The installer lists a voice or provider only when it has something to install (pip or models).
 
 Skills are tried after Mini's own rules for menus and shortcuts (unless ORDER < 50), and
 before "open/close <app>".

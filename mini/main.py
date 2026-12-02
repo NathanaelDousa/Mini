@@ -270,18 +270,19 @@ class Assistant:
             "commands": {n: {"say": m.get("say", ""), "open": m.get("open", []), "phrases": m.get("phrases", []),
                              "shortcuts": m.get("shortcuts", []), "screens": m.get("screens", {}),
                              "run": bool(m.get("run"))} for n, m in self.commands.items()},
-            # For Ollama: is it running (no key needed).
-            "keys": {p: ai.ollama_running() if p == "ollama" else bool(ai.api_key(p)) for p in settings.PROVIDERS},
+            # The installed providers: key saved, or for Ollama: is it running (no key needed).
+            "keys": {p: ai.ready(p) for p in settings.PROVIDERS},
             "options": {"apps": self.apps.apps, "shortcuts": self.shortcuts, "mics": mics(),
                         "voices": {s.NAME: s.VOICES for s in skills.SKILLS if s.voice}},   # installed: {name: its choices}
         }
 
     def modules(self) -> list[dict]:
         """GET /modules: each installed skill, its switch and its settings, for the panel's cards."""
+        own = lambda s: [(g, r) for g, r in s.SETTINGS.items() if g not in settings.CORE_GROUPS]
         return [{"name": s.__name__.rsplit(".", 1)[1], "feature": s.FEATURE, "on": self.on(s.FEATURE),
                  "label": s.HELP[0] if s.HELP else s.FEATURE.title(), "about": s.HELP[1] if s.HELP else "",
-                 "settings": {g: {k: self.cfg.get(g, {}).get(k) for k in rules} for g, rules in s.SETTINGS.items()},
-                 "kinds": {g: {k: settings.kind(r) for k, r in rules.items()} for g, rules in s.SETTINGS.items()}}
+                 "settings": {g: {k: self.cfg.get(g, {}).get(k) for k in rules} for g, rules in own(s)},
+                 "kinds": {g: {k: settings.kind(r) for k, r in rules.items()} for g, rules in own(s)}}
                 for s in skills.SKILLS]
 
     def window_screens(self, names) -> dict:
@@ -1364,7 +1365,7 @@ def cli() -> None:
     ap.add_argument("--mics", action="store_true", help="list microphones")
     ap.add_argument("--dry-run", action="store_true", help="print actions instead of doing them")
     ap.add_argument("--do", metavar="TEXT", help='run one command and exit, e.g. --do "work mode"')
-    ap.add_argument("--set-key", metavar="PROVIDER", choices=sorted(ai.ENV_KEYS),
+    ap.add_argument("--set-key", metavar="PROVIDER", choices=sorted(p for p, m in ai.providers().items() if m.KEY),
                     help="store an AI API key in the macOS Keychain: claude, openai or deepseek")
     args = ap.parse_args()
     if args.set_key:

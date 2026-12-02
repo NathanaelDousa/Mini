@@ -66,7 +66,7 @@ def checks(a) -> list[dict]:
                         f"Allow Terminal (or Mini) to control {app} under Automation.", PRIVACY + "Automation"))
     if a.on("ai"):
         for p in a.cfg.get("ai", {}).get("providers", []):
-            ok = ai.ollama_running() if p == "ollama" else bool(ai.api_key(p))
+            ok = ai.ready(p)
             out.append(item(f"AI: {p}", ok, ("running" if p == "ollama" else "key saved") if ok else
                             ("not running" if p == "ollama" else "no key"),
                             "Install and start it from ollama.com." if p == "ollama" else "Add a key under Settings, AI."))

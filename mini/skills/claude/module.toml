@@ -1,0 +1,6 @@
+name = "claude"
+label = "Claude"
+about = "Anthropic's AI for questions (needs an API key; sends what you ask online)"
+default = false
+online = true
+pip = ["anthropic"]

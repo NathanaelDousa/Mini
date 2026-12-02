@@ -5,7 +5,8 @@ The AI gets what you said plus the commands Mini knows, and replies with JSON:
 main.py only runs a command after checking it against that list, so the AI can't do
 anything you couldn't say yourself (and never goodnight or your `run` commands).
 
-Providers are tried in the order of [ai] providers; one without an API key is skipped.
+Providers are tried in the order of [ai] providers; one without an API key is skipped. Each is a
+module (mini/skills/ollama, claude, openai, deepseek); one that isn't installed is skipped too.
 Ollama runs the model on this Mac: no key, nothing leaves the machine.
 Keys come from an environment variable or the macOS Keychain (./run.sh --set-key <provider>),
 never from config.toml.
@@ -18,13 +19,8 @@ import queue
 import re
 import threading
 import subprocess
-import urllib.error
 import urllib.request
 
-ENV_KEYS = {"claude": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "deepseek": "DEEPSEEK_API_KEY"}
-OLLAMA_URL = "http://127.0.0.1:11434"
-# Providers that speak the OpenAI chat format.
-OPENAI_STYLE = {"openai": "https://api.openai.com/v1", "deepseek": "https://api.deepseek.com"}
 SCHEMA = {
     "type": "object",
     "properties": {"command": {"type": "string"}, "answer": {"type": "string"}},
@@ -33,14 +29,27 @@ SCHEMA = {
 }
 
 
+def providers() -> dict:
+    """{name: module} for the AI providers that are installed."""
+    from .skills import SKILLS
+    return {s.NAME: s for s in SKILLS if s.chat}
+
+
+def ready(provider: str) -> bool:
+    """Can it answer: running (Ollama) or its key saved. Never the key itself."""
+    m = providers().get(provider)
+    return bool(m and (m.ready() if m.ready else api_key(provider)))
+
+
 def keychain_service(provider: str) -> str:
     return f"mini-{provider}"
 
 
 def api_key(provider: str) -> str:
     """Environment variable first, then the macOS Keychain. "" if there is none."""
-    if os.environ.get(ENV_KEYS.get(provider, "")):
-        return os.environ[ENV_KEYS[provider]]
+    env = getattr(providers().get(provider), "KEY", "")
+    if env and os.environ.get(env):
+        return os.environ[env]
     # Before the rename, keys were saved as "homebase-<provider>": still read those.
     for service in (keychain_service(provider), f"homebase-{provider}"):
         try:
@@ -56,7 +65,7 @@ def api_key(provider: str) -> str:
 def store_key(provider: str, key: str) -> None:
     """Save an API key in the macOS Keychain. It goes over stdin (`security -i`), so it never
     shows up in the process list."""
-    if provider not in ENV_KEYS:
+    if not getattr(providers().get(provider), "KEY", ""):
         raise ValueError("unknown provider")
     if not 10 <= len(key) <= 300 or any(c.isspace() or c in "\"'\\" for c in key):
         raise ValueError("that doesn't look like an API key")
@@ -77,23 +86,18 @@ def ask(cfg: dict, system: str, text: str | list[dict], max_tokens: int = 300, o
     on_text = None
     if on_answer:
         on_text = lambda so_far: (a := partial_answer(so_far)) is not None and on_answer(a)
+    installed = providers()
     for provider in cfg.get("providers", []):
-        key = "" if provider == "ollama" else api_key(provider)
-        if not key and provider != "ollama":
+        m = installed.get(provider)
+        if not m:
+            print(f"  (AI: {provider} isn't installed, skipping. Add it: ./install.sh)")
+            continue
+        key = api_key(provider) if m.KEY else ""
+        if m.KEY and not key:
             print(f"  (AI: no API key for {provider}, skipping. Add one: ./run.sh --set-key {provider})")
             continue
-        p = cfg.get(provider, {})
         try:
-            if provider == "ollama":
-                reply, used = _ollama(cfg.get("ollama", {}), system, messages, max_tokens, cfg.get("timeout", 15), on_text)
-            elif provider == "claude":
-                reply, used = _claude(key, p, system, messages, cfg.get("timeout", 15))
-            elif provider in OPENAI_STYLE:
-                reply, used = _openai_style(OPENAI_STYLE[provider], key, p, system, messages, max_tokens,
-                                            cfg.get("timeout", 15), on_text)
-            else:
-                print(f"  (AI: unknown provider {provider!r})")
-                continue
+            reply, used = m.chat(key, cfg.get(provider, {}), system, messages, max_tokens, cfg.get("timeout", 15), on_text)
             if used:
                 print(f"  (AI: {provider} used {used[0]} tokens in, {used[1]} out)")
                 if on_usage:
@@ -155,26 +159,7 @@ class AnswerFeed:
             yield s
 
 
-def _claude(key: str, p: dict, system: str, messages: list[dict], timeout: float) -> tuple:
-    import anthropic                               # optional: ./install.sh --claude
-    client = anthropic.Anthropic(api_key=key, timeout=timeout, max_retries=1)
-    response = client.beta.messages.create(
-        model=p.get("model", "claude-opus-5-5"),
-        max_tokens=2000,                           # room for thinking; the prompt keeps answers short
-        system=system,
-        messages=messages,
-        output_config={"effort": p.get("effort", "low"), "format": {"type": "json_schema", "schema": SCHEMA}},
-        # If this model declines a request, the API retries it on a fallback model by itself.
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-    )
-    used = (response.usage.input_tokens, response.usage.output_tokens)
-    if response.stop_reason == "refusal":
-        return None, used
-    return json.loads(next(b.text for b in response.content if b.type == "text")), used
-
-
-def _openai_style(base: str, key: str, p: dict, system: str, messages: list[dict], max_tokens: int,
+def openai_style(base: str, key: str, p: dict, system: str, messages: list[dict], max_tokens: int,
                   timeout: float, on_text=None) -> tuple:
     body = {
         "model": p["model"],
@@ -206,42 +191,22 @@ def _openai_style(base: str, key: str, p: dict, system: str, messages: list[dict
     return json.loads(out["choices"][0]["message"]["content"]), used
 
 
-def ollama_running(url: str = OLLAMA_URL) -> bool:
+def models(cfg: dict, provider: str) -> list[str]:
+    """The models a provider offers, for the panel: from its API (the key stays here), else the ones Mini knows."""
+    m = providers().get(provider)
+    if not m:
+        return []
     try:
-        with urllib.request.urlopen(f"{url}/api/tags", timeout=0.5):
-            return True
-    except OSError:
-        return False
+        key = api_key(provider) if m.KEY else ""
+        if key or not m.KEY:
+            return m.models(key, cfg.get(provider, {})) or m.KNOWN
+    except Exception as e:                     # offline, bad key, Ollama not running
+        print(f"  (AI: couldn't list {provider}'s models: {type(e).__name__})")
+    return m.KNOWN
 
 
-def _ollama(p: dict, system: str, messages: list[dict], max_tokens: int, timeout: float, on_text=None) -> tuple:
-    body = {
-        "model": p.get("model", "llama3.2:3b"),
-        "stream": bool(on_text),
-        "format": SCHEMA,                          # structured output: always valid JSON
-        # How long the model stays in memory after a question. Short, because RAM is shared
-        # with Premiere and Photoshop; the next question after that loads it again (a few seconds).
-        "keep_alive": p.get("keep_alive", "5m"),
-        "options": {"num_predict": max_tokens},
-        "messages": [{"role": "system", "content": system}, *messages],
-    }
-    req = urllib.request.Request(f"{p.get('url', OLLAMA_URL)}/api/chat", data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=max(timeout, 30)) as r:   # loading the model takes a moment
-            if on_text:                      # one JSON object per line; the last has "done" and the counts
-                text = ""
-                for line in r:
-                    out = json.loads(line)
-                    text += out.get("message", {}).get("content", "")
-                    on_text(text)
-                out["message"] = {"content": text}
-            else:
-                out = json.load(r)
-        used = (out.get("prompt_eval_count"), out["eval_count"]) if "eval_count" in out else None
-        return json.loads(out["message"]["content"]), used
-    except urllib.error.URLError as e:
-        if isinstance(e.reason, ConnectionRefusedError):
-            raise RuntimeError("Ollama isn't running (install it from ollama.com, then: ollama pull "
-                               f"{body['model']})") from None
-        raise
+def openai_models(base: str, key: str) -> list[str]:
+    """The model names of an OpenAI-style API (GET /models)."""
+    req = urllib.request.Request(f"{base}/models", headers={"Authorization": f"Bearer {key}"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return sorted(m["id"] for m in json.load(r).get("data", []))

@@ -15,7 +15,7 @@ from .skills import SKILLS
 # Mini's own switches, then one per installed skill (a skill that isn't installed has none)
 CORE_FEATURES = ["apps", "goodnight", "wake", "ai", "shortcuts", "menus", "http"]
 FEATURES = CORE_FEATURES + [s.FEATURE for s in SKILLS if s.FEATURE not in CORE_FEATURES]
-PROVIDERS = ["ollama", "claude", "openai", "deepseek"]
+PROVIDERS = [s.NAME for s in SKILLS if s.chat]         # the AI providers that are installed
 
 # 1 to 4 plain words: an empty or odd wake phrase would make every sentence wake Mini.
 WAKE_PHRASE = re.compile(r"^[a-z']{2,}( [a-z']{2,}){0,3}$")
@@ -36,12 +36,9 @@ EDITABLE = {
     "features": {f: bool for f in FEATURES},
     "ai": {"providers": [PROVIDERS],
            "mode": ("fallback", "always"),
-           "answer_length": ("short", "normal", "detailed"),
-           "ollama": {"model": str},
-           "claude": {"model": str, "effort": ("low", "medium", "high")},
-           "openai": {"model": str},
-           "deepseek": {"model": str}},
+           "answer_length": ("short", "normal", "detailed")},    # + [ai.<provider>] from each provider module
 }
+CORE_GROUPS = set(EDITABLE)       # a module's settings in these are drawn by Mini's own cards (Voice, AI)
 NAME = re.compile(r"^[a-z][a-z0-9 ]{0,29}$")       # a mode name you can say: "work", "late night"
 
 
