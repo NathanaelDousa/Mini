@@ -22,7 +22,7 @@ undo that|undo the last thing|undo what you did|take that back
 open it|close it|quit it|close that|open it again|close this app|open that
 what can you do|what can i say|help|what are your commands
 let's talk|let's chat|talk to me|conversation mode|that's all|that's it|bye|goodbye|stop talking
-yes|yes please|confirm|do it|no|no thanks
+yes|yes please|yeah|yeah please|yep|sure|go ahead|confirm|do it|no|no thanks
 and|then|and then|also
 save|save as|undo|redo|copy|paste|cut|select all|find|print|duplicate|new tab|close tab|new window|close window|new folder|zoom in|zoom out|enter full screen|minimize|reload page|show all tabs|bold|italic|underline
 what are my reminders|list my reminders|my reminders|show my reminders
@@ -172,7 +172,7 @@ def _parse(text: str, custom: dict[str, str], guard: bool = True) -> Intent:
 
     if m := re.fullmatch(r"(open|close|quit|launch|start)( it| that| this)( app| again)?", t):
         return Intent("close" if m.group(1) in ("close", "quit") else "open", "it")   # main.py: the last app
-    if t in {"yes", "yes please", "confirm", "do it", "yeah", "yep"}:
+    if t in {"yes", "yes please", "yeah", "yeah please", "yep", "sure", "go ahead", "confirm", "do it"}:
         return Intent("yes")
     if t in {"let s talk", "let s chat", "lets talk", "lets chat", "talk to me", "conversation mode"}:
         return Intent("talk")              # a conversation with the AI (main.py)
