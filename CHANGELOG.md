@@ -5,6 +5,29 @@ shows the latest few.
 
 ## 2026-12-02
 
+**Pick your features**
+- Every feature is a module: news, maps, reminders, music, the voices (Piper, Kokoro), the AI
+  providers (DeepSeek, Claude, ChatGPT, Ollama), menus, shortcuts… The installer asks which ones
+  you want, asks before each download, and installs nothing you left out. A feature that's off
+  adds nothing: no speech phrases, no panel card, no background work.
+- `./install.sh --features news,maps` picks them without asking.
+- **Homebrew** support is ready for the first release: `brew install nathanaeldousa/mini/mini`.
+  Settings and models are kept in `~/Library/Application Support/Mini`, so upgrades don't touch them.
+
+**Choose the AI model**
+- From a list of the provider's real models in Settings → AI.
+- By voice: "use deepseek pro", "switch to the faster model", "which AI are you using".
+
+**Fixes and speed**
+- Questions after "Yes?" are answered about 1.7 s sooner.
+- Questions no longer trigger commands: "what is a lock screen" doesn't lock the screen, and
+  "how long to boil an egg" isn't a traffic request.
+- "What's the latest DeepSeek model" is no longer heard as "what's the latest news".
+- The disk warning uses Finder's number and ignores a short dip.
+- The menu bar has "Not in a call?" for when an app holds the mic without a call.
+- A reminder that fails to ring can't take others with it.
+- The installer stops on a failed download instead of saving a broken model.
+
 **Settings you can change in the panel**
 - **How easily it wakes up:** easily, normal, or only when "hey mini" is said clearly (noisy room, TV).
 - **How loud a clap must be:** soft claps count, normal, or only loud claps.
