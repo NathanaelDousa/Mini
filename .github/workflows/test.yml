@@ -17,7 +17,7 @@ jobs:
           python -m venv .venv
           ./.venv/bin/pip install -r requirements.txt
 
-      - name: Plain checks (no microphone needed)
+      - name: Plain checks (no microphone needed; every tests/test_*.py file, crashes reported per file)
         run: ./.venv/bin/python tests/test_all.py
 
       # The voice test needs the small Vosk model (~40 MB, the same one ./install.sh gets).

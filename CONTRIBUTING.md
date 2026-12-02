@@ -61,5 +61,6 @@ Tips:
   before "open/close <app>". Two skills shouldn't claim the same sentence.
 - Anything online or slow: say so in the switch text, and count requests with `a.count("name")`
   if they cost money or have limits.
-- Add a few lines to `tests/test_all.py`: your phrases parse to your intent, and `handle()` says
+- Add a test file, `tests/test_<name>.py` (`from common import *`, `check(...)`, then `finish()`; `tests/test_all.py`
+  runs it by itself): your phrases parse to your intent, and `handle()` says
   the right thing (with `dry_run=True`, nothing on the Mac changes).

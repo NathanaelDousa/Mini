@@ -1,0 +1,29 @@
+"""Plain checks: reminders"""
+from common import *  # noqa: F401,F403
+
+# ── reminders ──
+now = datetime(2026, 11, 30, 14, 0)
+for text, mins, msg in [
+    ("remind me in twenty minutes to check the export", 20, "check the export"),
+    ("remind me to call my mom in an hour", 60, "call your mom"),
+    ("set a timer for ten minutes", 10, "Time's up"),
+    ("start a timer for five minutes", 5, "Time's up"),
+    ("timer for half an hour", 30, "Time's up"),
+    ("remind me at five thirty pm to edit the short", 210, "edit the short"),
+    ("remind me at 9:15 to stretch", 7 * 60 + 15, "stretch"),   # next 9:15 is 21:15
+    ("remind me and ten minutes to check the export", 10, "check the export"),   # misheard "in"
+]:
+    r = parse_reminder(text, now)
+    check(f"reminder {text!r}", (round((r.due - now.timestamp()) / 60), r.message), (mins, msg))
+check("reminder without a time", parse_reminder("remind me to stretch", now), None)
+
+with tempfile.TemporaryDirectory() as d:
+    path = Path(d) / "reminders.json"
+    s = ReminderStore(path)
+    s.add(Reminder("a", 100, "past"))
+    s.add(Reminder("b", 9e12, "future"))
+    check("due() returns due ones and keeps them until removed", ([r.id for r in s.due(now=200)], len(s.items)), (["a"], 2))
+    s.remove("a")
+    check("store survives reload", [r.id for r in ReminderStore(path).items], ["b"])
+
+finish()
