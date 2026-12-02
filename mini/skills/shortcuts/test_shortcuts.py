@@ -33,7 +33,7 @@ a.handle_unlocked("run shortcut add artwork")
 check("AI's shortcut pick asks first", (said, shortcuts_ran), (["Run your shortcut Add Artwork? Say yes to confirm."], []))
 a.handle("yes")
 check("...and runs on yes", shortcuts_ran, ["Add Artwork"])
-check("AI may run a shortcut that exists", (a.ai_command_ok("run shortcut add artwork"), a.ai_command_ok("run shortcut nope")), (True, False))
+check("AI may run a shortcut that exists", (aimod.command_ok(a, "run shortcut add artwork"), aimod.command_ok(a, "run shortcut nope")), (True, False))
 check("modes can run shortcuts",
       settings.check_commands({"x": {"say": "", "open": [], "phrases": [], "shortcuts": ["Add Artwork"]}}, {}, lambda n: True,
                               lambda n: n in a.shortcuts)["x"]["shortcuts"], ["Add Artwork"])

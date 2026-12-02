@@ -84,9 +84,10 @@ from mini.commands import HELP
 for s in (s for s in skills.SKILLS if s.ACTIONS):          # welcome has no commands, only woken()
     name = s.__name__.rsplit(".", 1)[1]
     check(f"skill {name}: phrases and examples parse to it",
-          [p for p in s.PHRASES + (s.HELP[3] if s.HELP else []) if parse(p, b.phrases).action not in s.ACTIONS], [])
+          [p for p in s.PHRASES + (s.HELP[3] if s.HELP else []) if parse(p, b.phrases).action not in
+           {a for x in skills.SKILLS if x.FEATURE == s.FEATURE for a in x.ACTIONS}], [])   # the AI's help: aimodel too
     check(f"skill {name}: has a switch, help, AI line (unless the AI may not run it) and handler",   # aimodel: the AI's help
-          (s.FEATURE in settings.FEATURES, len(s.HELP or HELP[s.FEATURE]), bool(s.AI) or s.LOCAL_ONLY >= set(s.ACTIONS),
+          (s.FEATURE in settings.FEATURES, len(s.HELP or HELP[s.FEATURE]), bool(s.AI) or s.LOCAL_ONLY >= set(s.ACTIONS) or s.NAME == "ai",
            callable(s.handle)), (True, 4, True, True))
 said.clear()
 b.handle("what's the time")
@@ -111,17 +112,17 @@ commands.SKILLS.append(fake)
 from mini.skills import calls as callsk, disk
 disk.next_check = callsk.next_check = float("inf")
 b.background_tick()
-check("hooks: tick, prompt, status, health", (len(ticks), "FAKE hi" in b.ai_prompt("hi"), b.status()["fake"],
+check("hooks: tick, prompt, status, health", (len(ticks), "FAKE hi" in aimod.ai_prompt(b, "hi"), b.status()["fake"],
                                              "Fake" in [c["name"] for c in health.checks(b)]), (1, True, 1, True))
 b.cfg["features"]["fake"] = False
 ticks.clear(); b.background_tick()
-check("hooks: nothing while the feature is off", (ticks, "fake" in b.status(), "FAKE" in b.ai_prompt("hi")), ([], False, False))
+check("hooks: nothing while the feature is off", (ticks, "fake" in b.status(), "FAKE" in aimod.ai_prompt(b, "hi")), ([], False, False))
 commands.SKILLS[:] = skills_before
 
 # A skill that's off adds nothing: no grammar sentences, no AI words.
 off = Assistant(load_config(), dry_run=True)
 off.cfg["features"]["weather"] = False
-check("off skill: not in the AI's command list", ("what's the weather" in off.ai_prompt("x"), "what time is it" in off.ai_prompt("x")), (False, True))
+check("off skill: not in the AI's command list", ("what's the weather" in aimod.ai_prompt(off, "x"), "what time is it" in aimod.ai_prompt(off, "x")), (False, True))
 check("off skill: not in the grammar", "will it rain" in grammar_phrases([], [], [p for s in off.skills_on("PHRASES") for p in s.PHRASES]), False)
 
 finish()

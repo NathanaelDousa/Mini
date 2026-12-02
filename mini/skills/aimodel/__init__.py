@@ -11,7 +11,7 @@ from ... import ai
 from ...commands import Intent
 from ...paths import DATA
 
-FEATURE = "ai"                 # on with the AI (its HELP is Mini's own "ai" entry)
+FEATURE = "ai"                 # on with the AI (its HELP is the ai module's)
 ACTIONS = ["ai_model"]
 LOCAL_ONLY = {"ai_model"}      # the AI doesn't pick itself
 
