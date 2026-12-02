@@ -427,7 +427,7 @@ ai.ask = fake_ask({"command": "", "answer": "A prime lens has one focal length."
 a.handle("what is a prime lens")
 system, msgs, max_tokens = calls[0]
 check("talk: short prompt, no app or menu list", ("Apps:" in system, "Commands:" in system, len(system) < 800), (False, False, True))
-check("talk: history and a token cap are sent", (msgs, max_tokens), ([{"role": "user", "content": "what is a prime lens"}], hb.TALK_MAX_TOKENS))
+check("talk: history and a token cap are sent", (msgs, max_tokens), ([{"role": "user", "content": "what is a prime lens"}], hb.ANSWER_LENGTH["normal"][2]))
 check("talk: answer spoken", said, ["A prime lens has one focal length."])
 a.handle("and a zoom lens")
 check("talk: the next turn carries the history", [m["role"] for m in calls[1][1]], ["user", "assistant", "user"])
@@ -471,6 +471,22 @@ calls.clear()
 a.handle_and_follow_up("what is a gimbal")
 check("follow-up: after an AI answer a question goes to the AI too, with the answer as context",
       (asked_how, len(calls), "you answered" in calls[-1][1]), ([False, False], 2, True))
+waits = []
+a.hear = lambda audio, seconds=0, commands_only=False: waits.append(seconds) or ""
+a.cfg["listen"].update(answer_seconds=15, more_seconds=3)
+a.handle_and_follow_up("what is a gimbal")
+check("follow-up: [listen] answer_seconds after an answer", waits, [15])
+waits.clear(); a.cfg["listen"]["answer_seconds"] = 0
+a.handle_and_follow_up("what is a gimbal")
+check("follow-up: answer_seconds = 0 doesn't listen after an answer", waits, [])
+a.cfg["listen"].update(answer_seconds=8, more_seconds=5)
+for length, told, cap in [("short", "one short sentence", 200), ("detailed", "up to five sentences", 600)]:
+    a.cfg["ai"]["answer_length"] = length
+    calls.clear()
+    a.handle("what is a gimbal")
+    check(f"answer length {length}: told and capped", (told in calls[-1][0], calls[-1][2]), (True, cap))
+a.cfg["ai"].pop("answer_length")
+a.hear = lambda audio, seconds=0, commands_only=False: asked_how.append(commands_only) or next(heard)
 heard = iter(["yes please", ""])
 calls.clear()
 ai.ask = fake_ask({"command": "", "answer": "I can open the News app if you'd like."})
@@ -485,7 +501,7 @@ check("follow-up: a stray 'yeah' after a plain answer (no offer) stays here", le
 heard = iter(["yes", ""])
 calls.clear()
 ai.ask = fake_ask({"command": "", "answer": "Want me to open the News app?"})
-a.handle_and_follow_up("what's the latest news")
+a.handle_and_follow_up("what's new in films")
 check("follow-up: 'yes' to an AI offer asked as a question goes back to the AI",
       (len(calls), "News app" in calls[-1][1]), (2, True))
 check("offer: what counts as an offer",
@@ -805,6 +821,30 @@ for bad in [{"replies": []}, {"replies": "Yes?"}, {"replies": ["x" * 81]}, {"kok
         check(f"settings refuse {str(bad)[:40]}", "refused", "refused")
 check("settings: a Kokoro voice", settings.check({"assistant": {"tts": "kokoro", "kokoro_voice": "bm_george"}}),
       {"assistant": {"tts": "kokoro", "kokoro_voice": "bm_george"}})
+ok = {"wake": {"min_confidence": 0.97}, "clap": {"threshold": 0.2}, "quiet": {"from": "23:00", "to": "8:00"},
+      "listen": {"cut_in": False, "push_to_talk": "Control+Option+Space", "answer_seconds": 15},
+      "ai": {"answer_length": "short"}}
+check("settings: sensitivity, quiet hours, push to talk, answer length", settings.check(ok),
+      {**ok, "listen": {**ok["listen"], "push_to_talk": "control+option+space"}})
+check("settings: empty quiet hours and push to talk = off",
+      settings.check({"quiet": {"from": "", "to": ""}, "listen": {"push_to_talk": ""}}),
+      {"quiet": {"from": "", "to": ""}, "listen": {"push_to_talk": ""}})
+for bad in [{"wake": {"min_confidence": 0.1}}, {"wake": {"min_confidence": True}}, {"clap": {"threshold": "0.3"}},
+            {"quiet": {"from": "25:00"}}, {"quiet": {"to": "8pm"}}, {"listen": {"push_to_talk": "m"}},
+            {"listen": {"push_to_talk": "option+m; rm"}}, {"ai": {"answer_length": "huge"}}]:
+    check(f"settings refuse {bad}", refused(bad), True)
+from datetime import datetime as _dt
+q = Assistant(cfg, dry_run=True)
+q.cfg = {**cfg, "quiet": {"from": "23:00", "to": "08:00"}}
+check("quiet hours span midnight", [q.quiet_now(_dt(2026, 1, 1, h)) for h in (22, 23, 3, 8)], [False, True, True, False])
+q.cfg = {**cfg, "quiet": {"from": "", "to": "08:00"}}
+check("quiet hours: off when one is empty", q.quiet_now(_dt(2026, 1, 1, 3)), False)
+q.cfg = {**cfg, "quiet": {"from": "00:00", "to": "23:59"}}
+q_said, q_notes = [], []
+q.say, q.mac.notify = q_said.append, lambda t, m: q_notes.append(t)
+q.mac.wake_display = lambda: q_said.append("woke")
+q.ring("Reminder", "stretch", "Reminder: stretch")
+check("quiet hours: a reminder is a notification only", (q_said, q_notes), ([], ["Reminder"]))
 
 # Kokoro failing falls back to Piper, then the macOS voice: it always says something.
 class Broken:

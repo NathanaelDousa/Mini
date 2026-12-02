@@ -51,8 +51,8 @@ http = true           # local endpoint for Stream Deck, scripts and `./run.sh --
 # "" turns the pattern off. With wake = false and no "listen", the speech model never loads.
 double = "wake"
 triple = ""             # off: goodnight is "hey mini, shut down" (a clap is too easy to set off by accident)
-# Peak loudness (0.0 - 1.0) a sound needs to count as a clap.
-# Run `./run.sh --calibrate` and clap a few times to find a good value.
+# Peak loudness (0.0 - 1.0) a sound needs to count as a clap. The panel offers 0.2 (reacts easily),
+# 0.3 and 0.45 (only loud claps). Run `./run.sh --calibrate` and clap a few times to find a good value.
 threshold = 0.30
 # Allowed time between the two claps, in seconds
 min_gap = 0.12
@@ -87,6 +87,12 @@ feeds = ["top https://feeds.bbci.co.uk/news/rss.xml",
          "business https://feeds.bbci.co.uk/news/business/rss.xml",
          "science https://feeds.bbci.co.uk/news/science_and_environment/rss.xml"]
 
+[quiet]
+# Quiet hours, like "23:00" to "08:00": reminders, exports and warnings show as a notification
+# but aren't spoken and don't wake the screen. "hey mini" and claps still work. Empty = off.
+from = ""
+to = ""
+
 [disk]
 warn_gb = 20            # say something when free space drops below this
 path = "/"
@@ -105,6 +111,7 @@ template = ""           # e.g. "~/Movies/Templates/Short.prproj": copied and ope
 [wake]
 # How sure the speech model must be that it heard the wake phrase (0-1). Higher = fewer false wakes
 # (e.g. during calls), but you may need to say it more clearly. Real "hey mini" scores 1.0.
+# The panel offers 0.75 (wakes easily), 0.9 and 0.97 (only when said clearly).
 min_confidence = 0.9
 # Say this before a command: "hey mini, open photoshop". Or say it alone, wait for its answer ("Yes?"),
 # then the command. Two or three syllables that don't come up in normal talk work best.
@@ -126,6 +133,8 @@ timeout = 15            # seconds per provider before trying the next
 # "always":   the AI hears everything first (smarter, ~1-2 s slower per command). Goodnight and
 #             commands with `run` stay local; with no AI reachable, commands still work offline.
 mode = "fallback"
+# How long spoken answers are: "short" (one sentence), "normal" (two) or "detailed" (up to five).
+answer_length = "normal"
 # "hey mini, let's talk" starts a conversation with the AI: ask follow-ups without the wake word,
 # end with "thanks", "that's all" or silence. Each turn costs tokens, kept small: a short prompt
 # and only the last few turns are sent (not the command list), answers are capped at ~150 tokens.
@@ -163,6 +172,8 @@ max_seconds = 8
 # After a command, keep listening this long for another one, no "hey mini" needed (0 = off).
 # Only real commands count then, so talk in the room isn't sent to the AI.
 more_seconds = 5
+# After an AI answer, keep listening this long for a follow-up question, no "hey mini" needed (0 = off).
+answer_seconds = 8
 # While Mini talks, say "stop" (it goes quiet) or "hey mini" (it stops and listens). Very loud
 # speakers can drown you out; turn it off if Mini ever stops itself.
 cut_in = true

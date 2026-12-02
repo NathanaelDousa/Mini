@@ -478,18 +478,26 @@
         <section class="card">
           <h2>Listening</h2><p class="note">Two or three syllables that don't come up in normal talk work best.</p>
           <label class="field"><span>Wake phrase</span><input id="sWake" maxlength="30" required placeholder="hey mini"></label>
+          <label class="field"><span>How easily it wakes up (try it under Set up and test)</span><select id="sWakeSens"></select></label>
           <label class="switch"><span><b>Rest during calls</b><small>FaceTime, Zoom, Teams, WhatsApp, Discord, Slack: the wake word waits until you hang up.</small></span><input type="checkbox" id="sCalls"></label>
           <label class="field"><span>What {name} says when you only say the wake phrase (one per line, picked at random; {owner} = your name)</span>
             <textarea id="sReplies" rows="5"></textarea></label>
           <label class="field"><span>After a command, keep listening for another one</span><select id="sMore">
             <option value="0">No, say “hey mini” each time</option><option value="3">3 seconds</option>
             <option value="5">5 seconds</option><option value="8">8 seconds</option></select></label>
+          <label class="field"><span>After an answer, keep listening for a follow-up question</span><select id="sAnswer">
+            <option value="0">No, say “hey mini” each time</option><option value="5">5 seconds</option>
+            <option value="8">8 seconds</option><option value="15">15 seconds</option></select></label>
+          <label class="switch"><span><b>Interrupt by talking</b><small>Say “stop” or “hey mini” while Mini talks. Turn off if loud speakers make it stop itself.</small></span><input type="checkbox" id="sCutIn"></label>
+          <label class="field"><span>Push to talk: hold this, talk, let go (needs the menu bar app; empty = off)</span>
+            <input id="sPtt" maxlength="40" placeholder="option+m" pattern="^$|^(((control|ctrl|option|opt|alt|shift|command|cmd)\+)+([a-zA-Z0-9]|space|return|tab|f[0-9]{1,2})|f[0-9]{1,2})$"></label>
           <label class="field"><span>Questions are read by</span><select id="sFree">
             <option value="vosk">The small speech model (no setup)</option>
             <option value="apple">Apple, on this Mac (more accurate; asks for permission once)</option></select></label>
           <label class="field"><span>Microphone</span><select id="sMic"></select></label>
           <label class="field"><span>Double clap</span><select id="sDouble"></select></label>
           <label class="field"><span>Triple clap</span><select id="sTriple"></select></label>
+          <label class="field"><span>How loud a clap must be</span><select id="sClapSens"></select></label>
         </section>
         <section class="card">
           <h2>Places</h2><p class="note">For “how's the traffic to work” and “nearest supermarket”. Apple Maps, no key; suggestions come from Apple while you type, and the addresses go to Apple when you ask.</p>
@@ -502,6 +510,11 @@
           <h2>News</h2><p class="note">RSS feeds, one per line: a name, a space, the feed's address. The first is “the news”; “tech news” reads the one called tech; “news about Apple” searches them all.</p>
           <label class="field"><span>Feeds</span><textarea id="sNews" rows="5" placeholder="tech https://www.theverge.com/rss/index.xml"></textarea></label>
         </section>
+        <section class="card">
+          <h2>Quiet hours</h2><p class="note">Reminders, finished exports and warnings arrive as a notification only: not spoken, and the screen stays off. “Hey mini” and claps still work. Leave empty for off.</p>
+          <div class="inline"><label class="field"><span>From</span><input type="time" id="sQuietFrom"></label>
+            <label class="field"><span>To</span><input type="time" id="sQuietTo"></label></div>
+        </section>
         <section class="card wide">
           <h2>Features</h2><p class="note">Off means not loaded, and its commands are ignored.</p>
           <div id="sFeatures"></div>
@@ -513,6 +526,9 @@
           <label class="field"><span>What goes to the AI</span><select id="sAiMode">
             <option value="fallback">Questions, and what Mini doesn't understand</option>
             <option value="always">Everything (smarter, a second or two slower)</option></select></label>
+          <label class="field"><span>Answer length</span><select id="sLength">
+            <option value="short">Short: one sentence</option><option value="normal">Normal: two sentences</option>
+            <option value="detailed">Detailed: up to five sentences (slower, more tokens)</option></select></label>
           <div id="sProviders"></div>
         </section>
       </div>
@@ -981,6 +997,8 @@
     sel.innerHTML = items.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join("");
     sel.value = current;
   };
+  // A value set in config.local.toml that isn't one of the choices stays shown (and kept) as "Custom".
+  const withCurrent = (items, cur) => items.some(([v]) => v === cur) ? items : [...items, [cur, `Custom (${cur})`]];
   function fillSettings() {
     if (!conf) { $("sMsg").textContent = "Mini isn't running, so settings can't be changed."; return; }
     const v = conf.values, o = conf.options;
@@ -990,6 +1008,15 @@
     options($("sRate"), [["0", "Normal"], ["150", "Slower"], ["215", "Faster"]], String(v.assistant.rate || 0));
     $("sWake").value = v.wake.phrase || "";
     $("sCalls").checked = v.wake.pause_in_calls ?? true;
+    options($("sWakeSens"), withCurrent([[0.75, "Easily (may wake on similar words)"], [0.9, "Normal"],
+      [0.97, "Only when said clearly (noisy room, TV)"]], v.wake.min_confidence ?? 0.9), String(v.wake.min_confidence ?? 0.9));
+    options($("sClapSens"), withCurrent([[0.2, "Soft claps count (may react to a knock)"], [0.3, "Normal"],
+      [0.45, "Only loud claps"]], v.clap.threshold ?? 0.3), String(v.clap.threshold ?? 0.3));
+    $("sAnswer").value = String(v.listen.answer_seconds ?? 8);
+    $("sCutIn").checked = v.listen.cut_in ?? true;
+    $("sPtt").value = v.listen.push_to_talk ?? "";
+    $("sQuietFrom").value = v.quiet.from || ""; $("sQuietTo").value = v.quiet.to || "";
+    $("sLength").value = v.ai.answer_length || "normal";
     $("sMore").value = String(v.listen.more_seconds ?? 5);
     $("sFree").value = v.listen.free_speech || "vosk";
     $("sReplies").value = (v.assistant.replies || []).join("\n");
@@ -1012,7 +1039,7 @@
     order = [...v.ai.providers, ...Object.keys(PROVIDER_NAMES).filter(p => !enabled.has(p))];
     providers();
     saved = JSON.parse(JSON.stringify(v));             // what the form started with, to save only changes
-    saved.clap = { double: v.clap.double ?? "wake", triple: v.clap.triple ?? "" };
+    saved.clap = { double: v.clap.double ?? "wake", triple: v.clap.triple ?? "", threshold: v.clap.threshold ?? 0.3 };
     saved.assistant.tts = v.assistant.tts || "auto";
     saved.assistant.kokoro_voice = v.assistant.kokoro_voice || "af_heart";
     saved.listen.device = match;
@@ -1020,6 +1047,7 @@
     saved.listen.free_speech = v.listen.free_speech || "vosk";
     saved.wake.pause_in_calls = v.wake.pause_in_calls ?? true;
     saved.ai.mode = v.ai.mode || "fallback";
+    saved.ai.answer_length = v.ai.answer_length || "normal";
     dirty();
   }
   // Save is only on when something differs from what was loaded; the macOS voice only shows when it's used.
@@ -1120,7 +1148,7 @@
   }
   function formValues() {
     keepModels();
-    const ai = { providers: order.filter(p => enabled.has(p)), mode: $("sAiMode").value };
+    const ai = { providers: order.filter(p => enabled.has(p)), mode: $("sAiMode").value, answer_length: $("sLength").value };
     for (const p of Object.keys(PROVIDER_NAMES)) {
       const m = conf.values.ai[p].model;
       if (m) ai[p] = { model: m };
@@ -1131,11 +1159,13 @@
     const form = {
       assistant: { owner: $("sOwner").value.trim(), name: $("sName").value.trim(), kokoro_voice: $("sKokoroVoice").value, rate: +$("sRate").value, tts,
                    replies: $("sReplies").value.split("\n").map(l => l.trim()).filter(Boolean) },
-      wake: { phrase: $("sWake").value.trim().toLowerCase(), pause_in_calls: $("sCalls").checked },
+      wake: { phrase: $("sWake").value.trim().toLowerCase(), pause_in_calls: $("sCalls").checked, min_confidence: +$("sWakeSens").value },
+      quiet: { from: $("sQuietFrom").value, to: $("sQuietTo").value },
       places: { home: $("sHome").value.trim(), work: $("sWork").value.trim() },
       news: { feeds: $("sNews").value.split("\n").map(l => l.trim()).filter(Boolean) },
-      listen: { device: $("sMic").value, more_seconds: +$("sMore").value, free_speech: $("sFree").value },
-      clap: { double: $("sDouble").value, triple: $("sTriple").value },
+      listen: { device: $("sMic").value, more_seconds: +$("sMore").value, answer_seconds: +$("sAnswer").value,
+                free_speech: $("sFree").value, cut_in: $("sCutIn").checked, push_to_talk: $("sPtt").value.trim().toLowerCase() },
+      clap: { double: $("sDouble").value, triple: $("sTriple").value, threshold: +$("sClapSens").value },
       features, ai,
     };
     return form;

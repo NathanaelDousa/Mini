@@ -61,7 +61,9 @@ TALK_KEEP = 6            # messages kept word for word (three back-and-forths)
 TALK_CHARS = 1200        # ...and at most this many characters of them
 TALK_SUMMARY = 300       # older questions folded into one line of at most this many characters
 TALK_IDLE = 120          # seconds without a turn before the conversation is forgotten
-TALK_MAX_TOKENS = 150    # cap on each answer
+ANSWER_LENGTH = {"short": ("one short sentence", 200, 100),      # [ai] answer_length: (told, max tokens, in a conversation)
+                 "normal": ("at most two short sentences", 300, 150),
+                 "detailed": ("up to five sentences", 600, 400)}
 TALK_END = {"thanks", "thank you", "thanks mini", "thank you mini", "stop", "that s all thanks"}
 # One way to say each command, for the AI (every variant would cost tokens for nothing).
 # Never goodnight: the AI may not run it.
@@ -287,6 +289,7 @@ class Assistant:
         values["features"] = {f: self.on(f) for f in settings.FEATURES}
         a = c.get("ai", {})
         values["ai"] = {"providers": a.get("providers", []), "mode": a.get("mode", "fallback"),
+                        "answer_length": a.get("answer_length", "normal"),
                         **{p: {k: a.get(p, {}).get(k) for k in settings.EDITABLE["ai"][p]} for p in settings.PROVIDERS}}
         return {
             "values": values,
@@ -729,7 +732,7 @@ class Assistant:
                 '{"command": "...", "answer": "..."}.\n'
                 "If they want something done that is in the command list, put it in \"command\" exactly as "
                 "written there (fill in <app>, <time>, <message>) and leave \"answer\" empty. Otherwise leave "
-                "\"command\" empty and put a reply in \"answer\": at most two short sentences, written to be "
+                f"\"command\" empty and put a reply in \"answer\": {self.answer_size()[0]}, written to be "
                 "spoken aloud (no lists, markdown or emoji). If you don't know, say so briefly. "
                 "Only if you really can't tell what they want, ask one short question back, ending "
                 "with a question mark (the user can answer it). If the words are garbled or clearly not meant for you (background talk, TV), "
@@ -779,7 +782,7 @@ class Assistant:
         elif self.last_answer and time.time() - self.last_answer[2] < 60:   # a follow-up question
             asked = f'(Earlier the user said "{self.last_answer[0]}" and you answered "{self.last_answer[1]}".) {text}'
         self.ai_question = self.last_answer = None
-        reply, spoken = self.ask_spoken(self.ai_prompt(asked), asked)
+        reply, spoken = self.ask_spoken(self.ai_prompt(asked), asked, self.answer_size()[1])
         if reply is None and spoken:
             return True
         if reply is None:
@@ -856,12 +859,16 @@ class Assistant:
         self.chat(intent.target if intent.action == "ask" and intent.target else text)
         return True
 
+    def answer_size(self) -> tuple[str, int, int]:
+        """[ai] answer_length: what the AI is told, and the token caps for a question and a conversation turn."""
+        return ANSWER_LENGTH.get(self.cfg.get("ai", {}).get("answer_length", "normal"), ANSWER_LENGTH["normal"])
+
     def talk_prompt(self) -> str:
         """Short on purpose: no command list. If the AI wants to act, chat() asks again with it."""
         name = self.cfg["assistant"]["name"]
         prompt = (f"You are {name}, a voice assistant on a Mac, in a spoken conversation. The user's words come "
                   "from speech recognition and may be misheard; guess what they meant. Reply with JSON only: "
-                  '{"command": "", "answer": "..."}. "answer": at most two short sentences, written to be spoken '
+                  '{"command": "", "answer": "..."}. "answer": ' + self.answer_size()[0] + ", written to be spoken "
                   "aloud (no lists, markdown or emoji). If they want something done on the Mac (an app, music, "
                   'a reminder, a menu item), put it in "command" in a few plain words, like "pause the music", '
                   'and leave "answer" empty. If the words are garbled or not meant for you, leave both empty.')
@@ -887,7 +894,7 @@ class Assistant:
         t = self.talk
         t["history"].append({"role": "user", "content": text})
         self.trim_talk()
-        reply, spoken = self.ask_spoken(self.talk_prompt(), t["history"], TALK_MAX_TOKENS)
+        reply, spoken = self.ask_spoken(self.talk_prompt(), t["history"], self.answer_size()[2])
         t["last"] = time.time()
         if reply is None:
             self.talk = None
@@ -941,6 +948,10 @@ class Assistant:
         """Get your attention: wake the screen, notification, sound, then speak."""
         cfg = self.cfg.get("reminders", {})
         print(f"⏰ {title}: {message}")
+        if self.quiet_now():                     # quiet hours: only the notification
+            if cfg.get("notification", True):
+                self.mac.notify(title, message)
+            return print("  (quiet hours: not spoken)")
         self.mac.wake_display()
         self.unmute_after_goodnight()
         if cfg.get("notification", True):
@@ -948,6 +959,16 @@ class Assistant:
         for _ in range(int(cfg.get("repeat_sound", 2)) if sound else 0):
             self.mac.play(ROOT / cfg.get("sound", "sounds/reminder.wav"), wait=True)
         self.say(spoken)
+
+    def quiet_now(self, now: datetime | None = None) -> bool:
+        """Inside [quiet] from-to ("23:00" to "08:00" spans midnight)? Off when either is empty."""
+        q = self.cfg.get("quiet", {})
+        try:
+            start, end = (datetime.strptime(q.get(k) or "", "%H:%M").time() for k in ("from", "to"))
+        except ValueError:
+            return False
+        t = (now or datetime.now()).time()
+        return start <= t < end if start <= end else (t >= start or t < end)
 
     def background_loop(self) -> None:
         """One light thread for everything time-based: reminders, schedule, exports, disk space."""
@@ -1406,15 +1427,15 @@ class Assistant:
                 pass
             elif not self.ai_question or self.ai_question is before or turn >= 2:   # no new question
                 self.ai_question = None
-                more = self.cfg["listen"].get("more_seconds", 5)
+                # After an AI answer a follow-up question goes to the AI too (it stays quiet on room
+                # talk); after a plain command, only real commands: no AI for stray talk.
+                answered = bool(self.last_answer) and self.last_answer[2] >= started   # this turn
+                more = self.cfg["listen"].get("answer_seconds", 8) if answered else self.cfg["listen"].get("more_seconds", 5)
                 if not more or self.paused:          # paused: the mic was only open for push to talk
                     return
                 with self.q.mutex:
                     self.q.queue.clear()
-                # After an AI answer a follow-up question goes to the AI too (it stays quiet on room
-                # talk); after a plain command, only real commands: no AI for stray talk.
-                answered = bool(self.last_answer) and self.last_answer[2] >= started   # this turn
-                text = self.hear([], more + 3 if answered else more, commands_only=not answered)
+                text = self.hear([], more, commands_only=not answered)
                 if not text:
                     return
                 continue

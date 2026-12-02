@@ -18,19 +18,27 @@ FEATURES = ["apps", "screen", "reminders", "goodnight", "welcome", "wake", "ai",
 FEATURES += [s.FEATURE for s in SKILLS if s.FEATURE not in FEATURES]
 PROVIDERS = ["ollama", "claude", "openai", "deepseek"]
 
-# key -> how to check it: a type, a tuple of allowed values, or a nested dict.
+CLOCK = re.compile(r"^$|^([01]?\d|2[0-3]):[0-5]\d$")    # "23:00", or "" = off
+# What the menu bar app can register (ui/MiniMenu.swift parseShortcut): "option+m", "f5", "" = off
+SHORTCUT = re.compile(r"^$|^((control|ctrl|option|opt|alt|shift|command|cmd)\+)+([a-z0-9]|space|return|tab|f\d{1,2})$"
+                      r"|^f\d{1,2}$")
+
+# key -> how to check it: a type, a tuple of allowed values, a pattern, or a nested dict.
 EDITABLE = {
     "assistant": {"name": str, "owner": str, "rate": int, "tts": ("auto", "piper", "kokoro"),
                   "kokoro_voice": tuple(KOKORO_VOICES),
                   "replies": [str]},
-    "wake": {"phrase": str, "pause_in_calls": bool},
+    "wake": {"phrase": str, "pause_in_calls": bool, "min_confidence": (0.75, 0.9, 0.97)},
     "places": {"home": str, "work": str},
     "news": {"feeds": [str]},
-    "listen": {"device": str, "more_seconds": int, "free_speech": ("vosk", "apple")},
-    "clap": {"double": str, "triple": str},
+    "listen": {"device": str, "more_seconds": int, "answer_seconds": int, "free_speech": ("vosk", "apple"),
+               "cut_in": bool, "push_to_talk": SHORTCUT},
+    "clap": {"double": str, "triple": str, "threshold": (0.2, 0.3, 0.45)},
+    "quiet": {"from": CLOCK, "to": CLOCK},
     "features": {f: bool for f in FEATURES},
     "ai": {"providers": [PROVIDERS],
            "mode": ("fallback", "always"),
+           "answer_length": ("short", "normal", "detailed"),
            "ollama": {"model": str},
            "claude": {"model": str, "effort": ("low", "medium", "high")},
            "openai": {"model": str},
@@ -58,9 +66,13 @@ def check(changes: dict, rules: dict = EDITABLE, where: str = "") -> dict:
         if isinstance(rule, dict):
             out[key] = check(value, rule, f"{field}.")
         elif isinstance(rule, tuple):
-            if value not in rule:
-                raise ValueError(f"{field}: must be one of {', '.join(rule)}")
+            if value not in rule or isinstance(value, bool):
+                raise ValueError(f"{field}: must be one of {', '.join(map(str, rule))}")
             out[key] = value
+        elif isinstance(rule, re.Pattern):
+            if not isinstance(value, str) or not rule.match(value.strip().lower()):
+                raise ValueError(f"{field}: {value!r} isn't valid here")
+            out[key] = value.strip().lower()
         elif rule == [str]:                          # a list of lines, e.g. replies
             if not isinstance(value, list) or not 1 <= len(value) <= 30:
                 raise ValueError(f"{field}: must be 1 to 30 lines")
