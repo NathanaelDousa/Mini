@@ -8,7 +8,7 @@
 
 ## What's new
 
-- **Pick your features:** the installer asks which ones you want (news, maps, reminders, voices, AI providers…), and anything you leave out isn't installed. Homebrew install is [coming soon](#install-with-homebrew-coming-soon).
+- **Pick your features:** the installer asks which ones you want (news, maps, reminders, voices, AI providers…), and anything you leave out isn't installed.
 - **Choose the AI model:** from a list in **Settings → AI**, or say “Hey Mini, use deepseek pro” or “which AI are you using?”
 - **News you can talk about:** “Hey Mini, what's the latest news”, then “tell me more about the second one”. It uses RSS feeds you pick.
 - **Memory you control:** “remember that I like short answers”. Mini uses it in its answers, and you can see and edit it in **Settings → Memory**.
@@ -17,6 +17,32 @@
 See the [changelog](CHANGELOG.md) for everything.
 
 ## Quickstart
+
+### Install with Homebrew
+
+On an Apple Silicon Mac, add the Mini tap, trust the Mini formula, and install it:
+
+```bash
+brew tap nathanaeldousa/mini
+brew trust --formula nathanaeldousa/mini/mini
+brew install mini
+```
+```bash
+mini-setup
+```
+```bash
+mini
+```
+
+Allow microphone access when macOS asks. When Terminal says **Mini is ready**, try
+**“Hey Mini, what time is it?”**
+
+`mini-setup` asks which features you want, the same as `./install.sh` (add `--ui` for the menu bar app).
+`brew services start mini` starts Mini at login. Your settings, memory, reminders and models live in
+`~/Library/Application Support/Mini`, so `brew upgrade mini` keeps them. Coming from a git checkout?
+`mini-setup --from ~/Mini` copies your settings over and leaves the checkout as it is.
+
+### Install manually
 
 You need an Apple Silicon Mac (M1 or newer) and about 10 minutes. No coding: you copy a few lines
 into Terminal.
@@ -62,28 +88,11 @@ To try a command from the terminal with macOS actions simulated:
 ./run.sh --dry-run --do "what time is it"
 ```
 
-### Install with Homebrew (coming soon)
-
-Mini will also install with [Homebrew](https://brew.sh/), once its first release is out. This doesn't work yet:
-
-```bash
-brew install nathanaeldousa/mini/mini
-```
-```bash
-mini-setup
-```
-```bash
-mini
-```
-
-`mini-setup` asks which features you want, the same as `./install.sh` (add `--ui` for the menu bar app).
-`brew services start mini` starts Mini at login. Your settings, memory, reminders and models live in
-`~/Library/Application Support/Mini`, so `brew upgrade mini` keeps them. Coming from a git checkout?
-`mini-setup --from ~/Mini` copies your settings over and leaves the checkout as it is.
-
 ### Menu bar and web panel
 
-If you installed the menu bar app, launch it with `open Mini.app` while Mini is running. The app shows listening status and gives you quick access to microphone pause, modes, reminders, and typed commands.
+If you installed the menu bar app, launch it while Mini is running. For Homebrew, run
+`open "$HOME/Library/Application Support/Mini/Mini.app"`. For a manual install, run
+`open Mini.app` from your Mini checkout. The app shows listening status and gives you quick access to microphone pause, modes, reminders, and typed commands.
 
 Open the [local web panel](http://127.0.0.1:8765) while Mini is running. The panel works with either installation option. Use it to run commands, manage modes and reminders, see recent activity, and change settings. To rebuild the menu bar app, run `./ui/build.sh`.
 

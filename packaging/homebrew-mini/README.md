@@ -2,7 +2,9 @@
 
 This folder is the whole tap repo, ready to copy. Once it's published, anyone can run:
 
-    brew install nathanaeldousa/mini/mini
+    brew tap nathanaeldousa/mini
+    brew trust --formula nathanaeldousa/mini/mini
+    brew install mini
     mini-setup
     mini
 
@@ -28,7 +30,7 @@ This folder is the whole tap repo, ready to copy. Once it's published, anyone ca
        git init -b main && git add . && git commit -m "Mini 0.1.0"
        git remote add origin https://github.com/NathanaelDousa/homebrew-mini.git && git push -u origin main
 
-4. **Check it**: `brew install nathanaeldousa/mini/mini && brew test mini && brew audit --strict nathanaeldousa/mini/mini`
+4. **Check it**. Run the tap, trust, and install commands above, then run `brew test mini && brew audit --strict mini`.
 
 ## A new version
 
@@ -56,6 +58,7 @@ A cask would only make sense with a signed, notarized `Mini.app` in each GitHub 
 
     brew tap-new nathanaeldousa/mini-local --no-git
     cp packaging/homebrew-mini/Formula/mini.rb "$(brew --repo nathanaeldousa/mini-local)/Formula/"
+    brew trust --formula nathanaeldousa/mini-local/mini
     brew install --HEAD nathanaeldousa/mini-local/mini       # HEAD = main on GitHub: the changes must be pushed there
     brew test mini
     brew uninstall mini && brew untap nathanaeldousa/mini-local

@@ -1,7 +1,9 @@
 # Homebrew formula for Mini. Lives in the tap repo nathanaeldousa/homebrew-mini as Formula/mini.rb
 # (see packaging/homebrew-mini/README.md for how to publish it).
 #
-#   brew install nathanaeldousa/mini/mini
+#   brew tap nathanaeldousa/mini
+#   brew trust --formula nathanaeldousa/mini/mini
+#   brew install mini
 #   mini-setup          (once, and after each upgrade: features, Python packages, models; asks before each download)
 #   mini                (start; or: brew services start mini)
 #

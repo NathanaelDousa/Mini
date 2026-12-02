@@ -11,7 +11,7 @@ shows the latest few.
   you want, asks before each download, and installs nothing you left out. A feature that's off
   adds nothing: no speech phrases, no panel card, no background work.
 - `./install.sh --features news,maps` picks them without asking.
-- **Homebrew** support is ready for the first release: `brew install nathanaeldousa/mini/mini`.
+- **Homebrew** support is ready for the first release. See [Install with Homebrew](README.md#install-with-homebrew) for the tap, trust, and install commands.
   Settings and models are kept in `~/Library/Application Support/Mini`, so upgrades don't touch them.
 
 **Choose the AI model**
