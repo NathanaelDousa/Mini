@@ -256,4 +256,14 @@ pt.push_to_talk([b"first"])
 check("push to talk: records while held, then runs it once", (got_audio[0] >= 6, ran, pt.ptt.is_set()),
       (True, ["what time is it"], False))
 
+# ── a slightly broken JSON reply still gets through ──
+check("reply: plain JSON", ai.reply_json('{"command": "", "answer": "Hi."}'), {"command": "", "answer": "Hi."})
+check("reply: broken JSON, answer kept", ai.reply_json('{"command": "", "answer": "It\'s cold, \\"brr\\".", "mood": }'),
+      {"command": "", "answer": 'It\'s cold, "brr".'})
+try:
+    ai.reply_json("sorry, no")
+    check("reply: no JSON at all is an error", False, True)
+except ValueError:
+    check("reply: no JSON at all is an error", True, True)
+
 finish()

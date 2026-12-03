@@ -188,7 +188,20 @@ def openai_style(base: str, key: str, p: dict, system: str, messages: list[dict]
             out = json.load(r)
     u = out.get("usage")
     used = (u.get("prompt_tokens"), u.get("completion_tokens")) if u else None
-    return json.loads(out["choices"][0]["message"]["content"]), used
+    return reply_json(out["choices"][0]["message"]["content"]), used
+
+
+def reply_json(text: str) -> dict:
+    """The AI's JSON reply. JSON mode still sometimes sends it slightly broken (a stray quote,
+    a missing value): then take "command" and "answer" out of it as they stand."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        got = {k: m.group(1) for k in ("command", "answer")
+               if (m := re.search(rf'"{k}"\s*:\s*"((?:[^"\\]|\\.)*)"', text))}
+        if not got.get("answer") and not got.get("command"):
+            raise ValueError(f"not JSON: {text[:200]!r}") from None
+        return {k: json.loads(f'"{v}"') for k, v in got.items()}
 
 
 def models(cfg: dict, provider: str) -> list[str]:

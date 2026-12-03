@@ -54,7 +54,7 @@ def chat(key, p: dict, system: str, messages: list[dict], max_tokens: int, timeo
             else:
                 out = json.load(r)
         used = (out.get("prompt_eval_count"), out["eval_count"]) if "eval_count" in out else None
-        return json.loads(out["message"]["content"]), used
+        return ai.reply_json(out["message"]["content"]), used
     except urllib.error.URLError as e:
         if isinstance(e.reason, ConnectionRefusedError):
             raise RuntimeError("Ollama isn't running (install it from ollama.com, then: ollama pull "

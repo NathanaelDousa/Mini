@@ -34,7 +34,7 @@ def chat(key: str, p: dict, system: str, messages: list[dict], max_tokens: int, 
     used = (response.usage.input_tokens, response.usage.output_tokens)
     if response.stop_reason == "refusal":
         return None, used
-    return json.loads(next(b.text for b in response.content if b.type == "text")), used
+    return ai.reply_json(next(b.text for b in response.content if b.type == "text")), used
 
 
 def models(key: str, p: dict) -> list[str]:

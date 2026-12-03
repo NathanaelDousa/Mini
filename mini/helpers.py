@@ -5,6 +5,7 @@ They print one line of JSON; {"error": "..."} means it couldn't, with a reason y
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -16,13 +17,25 @@ def build(name: str) -> Path:
     """Compiles ui/<Name>.swift into bin/mini-<name> if it's missing or older than its source."""
     source = ROOT / "ui" / f"{name.capitalize()}.swift"
     binary = DATA / "bin" / f"mini-{name}"
-    if not binary.exists() or binary.stat().st_mtime < source.stat().st_mtime:
+    if stale(binary, source):
         binary.parent.mkdir(exist_ok=True)
         print(f"  (building the {name} helper, once…)")
         built = subprocess.run(["xcrun", "swiftc", "-O", "-o", str(binary), str(source)], capture_output=True, text=True)
         if built.returncode != 0:
             raise RuntimeError(f"the {name} helper couldn't be built (needs: xcode-select --install)")
+        built_from(binary, source)
     return binary
+
+
+def stale(binary: Path, source: Path) -> bool:
+    """Missing, or built from other source. By content, not date: an upgrade gives every file a
+    new date, and a rebuild costs seconds (and a new signature, which macOS may ask about again)."""
+    stamp = binary.with_name(binary.name + ".source")
+    return not binary.exists() or not stamp.exists() or stamp.read_text() != hashlib.sha256(source.read_bytes()).hexdigest()
+
+
+def built_from(binary: Path, source: Path) -> None:
+    binary.with_name(binary.name + ".source").write_text(hashlib.sha256(source.read_bytes()).hexdigest())
 
 
 def run(name: str, *args: str, timeout: float = 20):
@@ -57,13 +70,14 @@ def transcribe(audio: list[bytes], rate: int = 16000) -> str:
     import wave
     app = DATA / "bin" / "MiniTranscribe.app"
     exe, source = app / "Contents/MacOS/MiniTranscribe", ROOT / "ui" / "Transcribe.swift"
-    if not exe.exists() or exe.stat().st_mtime < source.stat().st_mtime:
+    if stale(exe, source):
         print("  (building the transcribe helper, once…)")
         exe.parent.mkdir(parents=True, exist_ok=True)
         (app / "Contents/Info.plist").write_text(TRANSCRIBE_PLIST)
         if subprocess.run(["xcrun", "swiftc", "-O", "-o", str(exe), str(source)], capture_output=True).returncode:
             raise RuntimeError("the transcribe helper couldn't be built (needs: xcode-select --install)")
         subprocess.run(["codesign", "--force", "--sign", "-", str(app)], capture_output=True)   # ad hoc: needed on Apple Silicon
+        built_from(exe, source)
     with tempfile.TemporaryDirectory() as d:
         wav, out = Path(d) / "heard.wav", Path(d) / "out.json"
         with wave.open(str(wav), "wb") as w:

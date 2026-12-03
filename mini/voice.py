@@ -47,7 +47,7 @@ CUT_IN = ["stop", "mini stop", "be quiet", "enough"]
 UNFINISHED = set("and but or so because um uh er like the a an to of with for if that my your is are was "
                  "about from in on at then when which who what how what's where where's who's how's why "
                  "can could would does tell".split())
-HOLD_UNFINISHED, HOLD_TALK, EARLY_SECONDS = 1.5, 0.6, 0.35
+HOLD_UNFINISHED, HOLD_TALK, EARLY_SECONDS = 1.5, 0.3, 0.35
 UNKNOWN_QUIET = 0.8      # quiet after words the grammar doesn't know: on to free listening
 QUIET_LEVEL = 400        # a block's peak below this (of 32767) is silence for EARLY_SECONDS
 CUT_IN_DECOYS = ["top", "step", "shop", "stuff", "the", "it", "is", "a", "and", "of", "to", "in"]
