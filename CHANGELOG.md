@@ -5,6 +5,11 @@ shows the latest few.
 
 ## 2026-12-03
 
+**Talking with the AI**
+- A slightly broken reply from the AI no longer ends in "I couldn't reach the AI": Mini reads the answer out of it.
+- Faster answers in a conversation: Mini waits a shorter pause before it takes what you said, and after
+  an update it no longer rebuilds its speech helper the first time you talk.
+
 **Mini is an app**
 - The installer (and `mini-setup`) puts Mini.app in `~/Applications`, makes it start at login and opens
   the dashboard when it's done. `--no-autostart` skips the login item, `--terminal` skips the app.
