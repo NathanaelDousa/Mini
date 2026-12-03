@@ -78,6 +78,14 @@ check("AI asks back -> it listens and sends the answer with context",
       ("Which mode do you mean?" in asked[1] and asked[1].endswith("the relaxed one")), True)
 check("...and then runs what the AI picked", ran[-1], "chill mode")
 check("...and stops listening after that", a.ai_question, None)
+# Plain commands first don't use up the AI's questions: "Want to hear them?" "yes please" still reaches it.
+replies = iter([{"command": "", "answer": "There are five more. Want to hear them?"}, {"command": "", "answer": "Four: petrol prices drop."}])
+asked.clear(); said.clear()
+answers = iter(["what time is it", "is that it", "yes please", ""])
+a.hear = lambda audio, *_, **__: next(answers)
+a.handle_and_follow_up("what time is it")
+check("AI asks back after two plain commands -> 'yes please' goes to the AI",
+      (len(asked), said[-1]), (2, "Four: petrol prices drop."))
 for text in ["let's go into chill mode", "switch to work mode", "turn on edit mode", "start stream mode"]:
     check(f"mode said naturally: {text!r}", parse(text, a.phrases).action, "custom")
 

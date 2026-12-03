@@ -911,6 +911,7 @@ class Assistant:
         needed), at most twice in a row. In a conversation, keep listening until silence or "thanks".
         After a plain command, listen [listen] more_seconds for another one ("…and now close it")."""
         self.ai_question = None
+        questions = 0                            # the AI's questions in a row (plain commands don't count)
         for turn in range(30):
             before = self.ai_question
             if self.voice and self.voice.ended:
@@ -931,9 +932,10 @@ class Assistant:
                     self.talk = None
                     return
                 continue
+            questions = questions + 1 if self.ai_question and self.ai_question is not before else 0
             if self.pending_confirm or self.asking or self.talk:   # "Delete, Clip? Say yes" / talking
                 pass
-            elif not self.ai_question or self.ai_question is before or turn >= 2:   # no new question
+            elif not questions or questions > 2:     # no new question, or a third in a row
                 self.ai_question = None
                 # After an AI answer a follow-up question goes to the AI too (it stays quiet on room
                 # talk); after a plain command, only real commands: no AI for stray talk.
