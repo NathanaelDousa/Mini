@@ -10,6 +10,11 @@ shows the latest few.
 - Faster answers in a conversation: Mini waits a shorter pause before it takes what you said, and after
   an update it no longer rebuilds its speech helper the first time you talk.
 
+**Listening after a command**
+- In the few seconds after a command, when Mini listens without "hey mini", talk no longer turns
+  into a command: "oh so it's going to be rainy today" opened Spotify (as "open music"). Mini now
+  checks that what you said really contains the command, while you talk, so it's no slower.
+
 **Updates**
 - `mini-setup` after an upgrade restarts Mini, so the new version runs right away and the dashboard
   opens on it (before, the old one kept running until the next login).

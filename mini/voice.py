@@ -62,6 +62,7 @@ def lookalikes(wake: str) -> list[str]:
 
 # A wake phrase heard less surely than min_conf, but this sure, twice within NEAR_MISS_SECONDS: it wakes.
 NEAR_MISS, NEAR_MISS_SECONDS = 0.7, 6
+SOUNDS_LIKE = 67              # see sounds_like()
 WAKE_SETTLE_BLOCKS, WAKE_QUIET = 11, 0.15   # ~0.35 s quiet (under 15% of your voice) after "hey mini"
 
 
@@ -89,6 +90,7 @@ class Voice:
         self.of_the_moment: list[str] = []    # extra sentences for the next listen(): the front app's menus
         self.command_grammar = None           # None = no grammar: free listening for commands too
         self.partial, self.partial_blocks, self.partial_peak = "", 0, 0.0    # see wake_settled()
+        self.free_read = None                  # see listen(check=True)
         self.ended, self.waited = 0.0, 0.0    # when you last stopped talking; see _timed()
         if use_grammar:
             known = lambda phrase: all(w == "[unk]" or model.vosk_model_find_word(w) >= 0
@@ -195,13 +197,17 @@ class Voice:
         wake = self.wake_phrase.split()
         return any(words[i:i + len(wake)] == wake and len(words) > i + len(wake) for i in range(len(words)))
 
-    def listen(self, heard: list[bytes] | None = None, seconds: float | None = None) -> tuple[str, list[bytes]]:
+    def listen(self, heard: list[bytes] | None = None, seconds: float | None = None,
+               check: bool = False) -> tuple[str, list[bytes]]:
         """Reads `heard` (audio we already have), then the mic, until a sentence with a command in
         it ends, or `seconds` (default max_seconds) pass. A sentence that is only the wake phrase keeps it listening.
+        `check`: also read it all without the command list, for sounds_like(), at no extra wait.
         Returns (command or "" or "[unk]", all audio read)."""
         rec = self._command()
+        self.free_read = (self.Rec(self.model, RATE), []) if check else None
         audio = list(heard or [])
         for chunk in audio:
+            self._read_free(chunk)
             if rec.AcceptWaveform(chunk) and (text := self.heard_command(self._timed(rec.Result(), audio))):
                 return text, audio
         deadline = time.time() + (seconds or self.max_seconds)
@@ -213,6 +219,7 @@ class Voice:
             except queue.Empty:
                 continue
             audio.append(data)
+            self._read_free(data)
             level = int(np.abs(np.frombuffer(data, np.int16)).max())
             loudest = max(loudest, level)
             if rec.AcceptWaveform(data):
@@ -294,6 +301,25 @@ class Voice:
             known = " ".join(text.replace("[unk]", " ").split())
             return not known or parse(known, self.custom).fallback
         return min(w.get("conf", 1) for w in words) < self.command_conf
+
+    def _read_free(self, chunk: bytes) -> None:
+        if self.free_read and self.free_read[0].AcceptWaveform(chunk):
+            self.free_read[1].append(json.loads(self.free_read[0].Result())["text"])
+
+    def sounds_like(self, command: str, audio: list[bytes]) -> bool:
+        """Does `audio`, read without the command list, look like `command`? That list squeezes any
+        sentence into the nearest command ("oh so it's going to be rainy today" -> "open music").
+        The command somewhere in it: real ones score 73+ even misheard ("close spotted fi"), talk at
+        most ~62 (measured on 4 voices).
+        Uses listen(check=True)'s reading when there is one (reading it now costs ~0.15 s per second)."""
+        if not self.free_read:
+            self.free_read = (self.Rec(self.model, RATE), [])
+            for chunk in audio:
+                self._read_free(chunk)
+        rec, parts = self.free_read
+        self.free_read = None
+        parts.append(json.loads(rec.FinalResult())["text"])
+        return fuzz.partial_ratio(command, " ".join(parts)) >= SOUNDS_LIKE
 
     def finish_sentence(self, audio: list[bytes], apple: bool | None = None, patient: bool = False) -> str:
         """Transcribe `audio` without a grammar and keep reading the mic while you're still

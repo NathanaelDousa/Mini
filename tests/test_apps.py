@@ -173,4 +173,17 @@ check("wake: still talking after 'hey mini' (no new word yet) -> not settled", a
 v.partial, v.partial_blocks, v.partial_peak = "", 0, 0.0
 other = [v.wake_settled(part("hey many people"), hush_) for _ in range(30)]
 check("wake: quiet after something else -> not settled", any(other), False)
+# ── no wake word: talk the command list bent into a command is ignored ──
+class _FreeRead:
+    text = ""
+    def __init__(self, *a): pass
+    def AcceptWaveform(self, _): return False
+    def FinalResult(self): return _json.dumps({"text": _FreeRead.text})
+v.Rec, v.model, v.free_read = _FreeRead, None, None
+for free, command, want in [("oh so it's going to be rainy today", "open music", False),
+                            ("open spotify", "open spotify", True),
+                            ("set a timer for five minutes", "set a timer for", True),
+                            ("hey mini what time is it", "what time is it", True), ("", "next song", False)]:
+    _FreeRead.text = free
+    check(f"follow-up: heard {free!r} as {command!r} -> {'run' if want else 'ignored'}", v.sounds_like(command, [b""]), want)
 finish()

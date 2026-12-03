@@ -988,7 +988,7 @@ class Assistant:
     def _hear(self, audio: list[bytes], seconds: float, commands_only: bool) -> str:
         end = time.time() + (seconds or self.cfg["listen"]["max_seconds"])
         while time.time() < end:
-            text, audio = self.voice.listen(audio, end - time.time())
+            text, audio = self.voice.listen(audio, end - time.time(), check=commands_only)
             print(f"  (commands heard {text!r} in {len(audio) * BLOCK / RATE:.1f} s of audio)")
             if text == "[unk]":      # speech, but no command we know: maybe a question for the AI
                 free = self.voice.drop_wake(self.voice.finish_sentence(audio, **self.listening_style()))
@@ -1001,6 +1001,11 @@ class Assistant:
                     return free if keep else ""
                 audio = []           # one word or noise (often a scrap of the wake phrase): keep waiting
                 continue
+            # No wake word (the follow-up window): be sure it was a command, not talk the command
+            # list bent into one.
+            if commands_only and text and not self.voice.sounds_like(text, audio):
+                print(f"  (that wasn't {text!r}, just talk: ignored)")
+                return ""
             # Reminder messages and project names can be any words, so re-read the audio without
             # the command-only vocabulary to catch "...to call mom".
             action = parse(text, self.phrases).action if text else ""
