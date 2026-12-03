@@ -129,6 +129,14 @@ if [ "$UI" = yes ]; then
   if "$CODE/ui/build.sh"; then
     "$CODE/autostart.sh" "$AUTOSTART" || true
     echo "▶ Starting Mini (allow the microphone for Mini when macOS asks)..."
+    # An update: the Mini that Mini.app already runs is the old code (and its files may be gone).
+    # Stop it and wait until it's quiet; the app starts the new one within seconds.
+    if app=$(pgrep -x Mini) && pkill -TERM -P "$app" -f "[-]m mini$"; then
+      for _ in $(seq 10); do
+        curl -s -o /dev/null --max-time 1 http://127.0.0.1:8765/ || break
+        sleep 1
+      done
+    fi
     open "$APP"
     # Up to 2 minutes: the first start waits for your answer to the microphone question.
     for _ in $(seq 120); do
