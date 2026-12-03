@@ -761,14 +761,21 @@ class Assistant:
                         # Stage 1: a tiny recognizer that only knows the wake phrase (cheap to run all day).
                         utterance.append(bytes(block))
                         fed += 1
-                        if not wake_rec.AcceptWaveform(utterance[-1]):
+                        early = False
+                        if wake_rec.AcceptWaveform(utterance[-1]):
+                            result = json.loads(wake_rec.Result())
+                        elif early := self.voice.wake_settled(wake_rec.PartialResult(), utterance[-1]):
+                            result = json.loads(wake_rec.FinalResult())   # don't wait out Vosk's ~0.8 s
+                        else:
                             del utterance[:-300]              # keep at most ~10 s
                             continue
-                        result = json.loads(wake_rec.Result())
                         audio, utterance = utterance, []
                         self.watch_wake(result)
                         start = self.voice.wake_start(result)
                         if start is None:
+                            if early:                         # FinalResult ended it: start over cleanly
+                                wake_rec.Reset()
+                                fed = 0
                             continue
                         # Keep only audio from the wake phrase on: what was said before it is none of
                         # our business (and must never reach an online AI).
@@ -868,8 +875,11 @@ class Assistant:
         (A question for the AI in one go: "hey mini, ask …"; or pause for "Yes?".)
         Only "hey mini": answer ("Yes, sir?"), then listen for the command.
         If nothing usable comes, ask once to say it again and listen once more."""
-        self.voice.set_of_the_moment(self.sentences_now())
+        # The front app's menus (~0.3-0.8 s) are read while the reply plays, not before it.
+        menus = threading.Thread(target=lambda: self.voice.set_of_the_moment(self.sentences_now()), daemon=True)
+        menus.start()
         if said_more:
+            menus.join()
             if text := self.hear(audio, commands_only=True):
                 return self.handle_and_follow_up(text)
             print("  (not a command after the wake phrase: probably just talk, ignored)")
@@ -882,6 +892,7 @@ class Assistant:
             audio = []               # it was only the wake phrase
             with self.q.mutex:       # don't hear ourselves (or the greeting after a clap)
                 self.q.queue.clear()
+        menus.join()
         if text := self.hear(audio):
             return self.handle_and_follow_up(text)
         self.say("Sorry, could you say that again?")

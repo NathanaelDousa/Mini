@@ -70,14 +70,14 @@ def transcribe(audio: list[bytes], rate: int = 16000) -> str:
     import wave
     app = DATA / "bin" / "MiniTranscribe.app"
     exe, source = app / "Contents/MacOS/MiniTranscribe", ROOT / "ui" / "Transcribe.swift"
-    if stale(exe, source):
+    if stale(app, source) or not exe.exists():   # the stamp sits beside the app: inside, it breaks the signature
         print("  (building the transcribe helper, once…)")
         exe.parent.mkdir(parents=True, exist_ok=True)
         (app / "Contents/Info.plist").write_text(TRANSCRIBE_PLIST)
         if subprocess.run(["xcrun", "swiftc", "-O", "-o", str(exe), str(source)], capture_output=True).returncode:
             raise RuntimeError("the transcribe helper couldn't be built (needs: xcode-select --install)")
         subprocess.run(["codesign", "--force", "--sign", "-", str(app)], capture_output=True)   # ad hoc: needed on Apple Silicon
-        built_from(exe, source)
+        built_from(app, source)
     with tempfile.TemporaryDirectory() as d:
         wav, out = Path(d) / "heard.wav", Path(d) / "out.json"
         with wave.open(str(wav), "wb") as w:

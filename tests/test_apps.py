@@ -157,4 +157,20 @@ check("wake: said again right after a near miss, it does", v.wake_start(said(0.8
 check("wake: a mumble far below doesn't count as a near miss", (v.wake_start(said(0.5)), v.wake_start(said(0.8))), (None, None))
 v.near_miss = time.time() - 30
 check("wake: a near miss long ago doesn't help", v.wake_start(said(0.8)), None)
+# ── just "hey mini", then quiet: wakes without waiting out Vosk ──
+import json as _json
+import numpy as _np
+from mini import voice as _voice
+loud, hush_ = (_np.full(512, 8000, _np.int16).tobytes(), _np.zeros(512, _np.int16).tobytes())
+part = lambda t: _json.dumps({"partial": t})
+v.partial, v.partial_blocks, v.partial_peak = "", 0, 0.0
+fired = [v.wake_settled(part("hey"), loud), v.wake_settled(part("hey mini"), loud)]
+fired += [v.wake_settled(part("hey mini"), hush_) for _ in range(_voice.WAKE_SETTLE_BLOCKS)]
+check("wake: 'hey mini' then quiet -> settled once, after the quiet", (any(fired[:-1]), fired[-1]), (False, True))
+v.partial, v.partial_blocks, v.partial_peak = "", 0, 0.0
+still_talking = [v.wake_settled(part("hey mini"), loud) for _ in range(30)]
+check("wake: still talking after 'hey mini' (no new word yet) -> not settled", any(still_talking), False)
+v.partial, v.partial_blocks, v.partial_peak = "", 0, 0.0
+other = [v.wake_settled(part("hey many people"), hush_) for _ in range(30)]
+check("wake: quiet after something else -> not settled", any(other), False)
 finish()

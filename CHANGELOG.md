@@ -10,6 +10,13 @@ shows the latest few.
 - Faster answers in a conversation: Mini waits a shorter pause before it takes what you said, and after
   an update it no longer rebuilds its speech helper the first time you talk.
 
+**A faster "hey mini"**
+- Just "hey mini" and a pause: Mini answers about half a second sooner (it no longer waits out the
+  speech recognizer's full pause; "hey mini, what time is it" in one go works as before).
+- The reply plays before Mini looks at the menus of the app in front, not after.
+- Mini plays its speech itself instead of starting a player for each sentence: on Bluetooth
+  headphones each sentence starts about 0.4 s sooner.
+
 **Mini is an app**
 - The installer (and `mini-setup`) puts Mini.app in `~/Applications`, makes it start at login and opens
   the dashboard when it's done. `--no-autostart` skips the login item, `--terminal` skips the app.

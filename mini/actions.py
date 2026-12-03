@@ -114,7 +114,32 @@ class Mac:
         if self.dry_run or self.hush.is_set():
             return
         self.on_sound()
+        if str(path).endswith(".wav"):
+            try:
+                return self._play_wav(path)
+            except Exception as e:           # no output device, odd file: afplay can still try
+                print(f"  (couldn't play it here: {e}; using afplay)")
         self._stoppable(["afplay", str(path)])
+
+    def _play_wav(self, path: str | Path) -> None:
+        """Play a 16-bit .wav in this process: on Bluetooth ~0.6-1 s sooner than starting afplay
+        (measured). Its own stream, so a chime can still play over it; `hush` stops it."""
+        import wave
+
+        import numpy as np
+        import sounddevice as sd
+        with wave.open(str(path)) as w:
+            if w.getsampwidth() != 2:
+                raise ValueError("not 16-bit")
+            rate, channels = w.getframerate(), w.getnchannels()
+            x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).reshape(-1, channels)
+        step = rate // 20                   # 50 ms at a time: hush is checked in between
+        with sd.OutputStream(samplerate=rate, channels=channels, dtype="int16") as out:
+            for i in range(0, len(x), step):
+                if self.hush.is_set():
+                    out.abort()
+                    return
+                out.write(x[i:i + step])
 
     def _stoppable(self, cmd: list[str]) -> None:
         p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

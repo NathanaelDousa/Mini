@@ -62,6 +62,7 @@ def lookalikes(wake: str) -> list[str]:
 
 # A wake phrase heard less surely than min_conf, but this sure, twice within NEAR_MISS_SECONDS: it wakes.
 NEAR_MISS, NEAR_MISS_SECONDS = 0.7, 6
+WAKE_SETTLE_BLOCKS, WAKE_QUIET = 11, 0.15   # ~0.35 s quiet (under 15% of your voice) after "hey mini"
 
 
 class Voice:
@@ -87,6 +88,7 @@ class Voice:
         self.grammar: list[str] = []          # sentences we know, for snap()
         self.of_the_moment: list[str] = []    # extra sentences for the next listen(): the front app's menus
         self.command_grammar = None           # None = no grammar: free listening for commands too
+        self.partial, self.partial_blocks, self.partial_peak = "", 0, 0.0    # see wake_settled()
         self.ended, self.waited = 0.0, 0.0    # when you last stopped talking; see _timed()
         if use_grammar:
             known = lambda phrase: all(w == "[unk]" or model.vosk_model_find_word(w) >= 0
@@ -156,6 +158,19 @@ class Voice:
                        if self.of_the_moment else self.command_grammar)
         rec.SetWords(True)                    # per-word confidence: see weak()
         return rec
+
+    def wake_settled(self, partial: str, block: bytes) -> bool:
+        """Has it been quiet for WAKE_SETTLE_BLOCKS since the wake phrase ended what's heard
+        (one call per block)? Then it's just "hey mini" and you're waiting: no need to sit out
+        Vosk's ~0.8 s. Quiet: well below the loudest block of what you said."""
+        text = json.loads(partial).get("partial", "")
+        level = float(np.sqrt(np.mean(np.frombuffer(block, dtype=np.int16).astype(np.float32) ** 2)))
+        self.partial_peak = max(level, self.partial_peak * 0.98)    # your voice, fading over ~2 s
+        if text != self.partial:
+            self.partial, self.partial_blocks = text, 0
+        self.partial_blocks = self.partial_blocks + 1 if level < self.partial_peak * WAKE_QUIET else 0
+        wake = self.wake_phrase.split()
+        return self.partial_blocks == WAKE_SETTLE_BLOCKS and text.split()[-len(wake):] == wake
 
     def wake_start(self, result: dict) -> float | None:
         """When the wake phrase began (seconds since the recognizer's last reset), or None."""
