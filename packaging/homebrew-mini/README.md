@@ -59,6 +59,12 @@ microphone and automation for "Mini". `mini-setup --no-autostart` skips the logi
 
 A cask would only make sense with a signed, notarized `Mini.app` in each GitHub release; not worth it for now.
 
+## Uninstall
+
+`mini-uninstall` stops Mini, removes `~/Applications/Mini.app`, its login item and its macOS permissions, asks
+whether to delete your data folder and the API keys in the Keychain (`--yes`: without asking, `--keep-data`: keep
+them), then runs `brew uninstall mini`. Then `brew untap nathanaeldousa/mini` if you like.
+
 ## Test the formula locally (before publishing)
 
     brew tap-new nathanaeldousa/mini-local --no-git

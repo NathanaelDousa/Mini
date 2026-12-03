@@ -73,6 +73,8 @@ into Terminal.
    the display. **Settings → Health** shows anything still missing, with a button to the right
    System Settings page.
 
+To remove Mini: `mini-uninstall` (Homebrew) or `./uninstall.sh` (it asks before deleting your data and API keys).
+
 Prefer the terminal? `./install.sh --terminal`, then `./run.sh` (Ctrl+C stops it). To start Mini at
 login, or not: `./autostart.sh on` / `./autostart.sh off`. To get the newest version later:
 

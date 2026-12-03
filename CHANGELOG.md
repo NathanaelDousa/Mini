@@ -15,6 +15,10 @@ shows the latest few.
   and a button to the right System Settings page), claps with a sensitivity pick, the wake word, a
   voice picker with Listen, and your name.
 
+**Uninstall**
+- `mini-uninstall` (Homebrew) or `./uninstall.sh`: stops Mini, removes Mini.app, its login item and its
+  permissions, and asks before deleting your data and API keys.
+
 **Coming back**
 - When a clap wakes Mini after a while away, it asks how you are ("How's your day going?") instead of
   "All systems nominal", and you can just answer: it talks on with the AI until you're quiet. Without
