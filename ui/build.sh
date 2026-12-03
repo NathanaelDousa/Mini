@@ -10,7 +10,7 @@ DIR="$(pwd)"               # Homebrew: .../opt/mini/libexec, which stays the sam
 # The folder goes into XML (a plist): "&", "<" and ">" in its path must be escaped.
 XDIR="$(printf '%s' "$DIR" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')"
 APP="$HOME/Applications/Mini.app"
-SOURCE="$( { cat ui/MiniMenu.swift ui/build.sh; echo "$DIR"; } | shasum -a 256 | cut -c1-16)"
+SOURCE="$( { cat ui/MiniMenu.swift ui/build.sh assets/mini-logo.png; echo "$DIR"; } | shasum -a 256 | cut -c1-16)"
 
 # Where older versions put it: one Mini.app is enough.
 for old in "$DIR/Mini.app" "${MINI_DATA:-/nonexistent}/Mini.app"; do
@@ -25,6 +25,14 @@ fi
 NEW="$(mktemp -d)/Mini.app"          # built aside, so a failed build leaves the old app working
 mkdir -p "$NEW/Contents/MacOS"
 xcrun swiftc -O -o "$NEW/Contents/MacOS/Mini" ui/MiniMenu.swift
+# The app icon: the Mini logo (the panel's too), at the sizes Finder and System Settings ask for.
+ICONSET="$(dirname "$NEW")/Mini.iconset"
+mkdir -p "$ICONSET" "$NEW/Contents/Resources"
+for n in 16 32 128 256; do
+  sips -z $n $n assets/mini-logo.png --out "$ICONSET/icon_${n}x${n}.png" >/dev/null
+  sips -z $((n * 2)) $((n * 2)) assets/mini-logo.png --out "$ICONSET/icon_${n}x${n}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$NEW/Contents/Resources/Mini.icns"
 cat > "$NEW/Contents/Info.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -32,6 +40,7 @@ cat > "$NEW/Contents/Info.plist" <<PL
   <key>CFBundleName</key><string>Mini</string>
   <key>CFBundleIdentifier</key><string>com.nathanaeldousa.mini</string>
   <key>CFBundleExecutable</key><string>Mini</string>
+  <key>CFBundleIconFile</key><string>Mini</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSUIElement</key><true/>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

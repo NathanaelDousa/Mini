@@ -6,10 +6,10 @@ Run on request only: the Automation check may make macOS ask for permission the 
 """
 from __future__ import annotations
 
-import ctypes
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -23,12 +23,18 @@ def item(name: str, ok: bool | None, detail: str, fix: str = "", open: str = "")
     return {"name": name, "ok": ok, "detail": detail, "fix": "" if ok else fix, "open": open if ok is False else ""}
 
 
+AX_CHECK = ("import ctypes; print(int(ctypes.cdll.LoadLibrary('/System/Library/Frameworks/ApplicationServices.framework/"
+            "ApplicationServices').AXIsProcessTrusted()))")
+
+
 def accessibility() -> bool | None:
     """Can Mini (or the app it runs in: Terminal, Mini.app) read and click other apps' menus?"""
+    # Asked in a fresh process: a running one keeps its first answer, so "Check again" wouldn't
+    # see a permission you just turned on. The child counts as Mini (or Terminal) all the same.
     try:
-        ax = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
-        return bool(ax.AXIsProcessTrusted())
-    except OSError:                                    # not a Mac
+        out = subprocess.run([sys.executable, "-c", AX_CHECK], capture_output=True, text=True, timeout=5)
+        return {"1": True, "0": False}.get(out.stdout.strip())
+    except (OSError, subprocess.TimeoutExpired):
         return None
 
 

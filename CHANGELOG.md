@@ -15,6 +15,10 @@ shows the latest few.
   and a button to the right System Settings page), claps with a sensitivity pick, the wake word, a
   voice picker with Listen, and your name.
 
+**Mini.app**
+- Mini.app has the Mini logo as its icon (in Finder, System Settings and Login Items).
+- "Check again" in Health sees an Accessibility permission you just turned on, without restarting Mini.
+
 **Looks**
 - A new logo, and a little Mini next to the greeting that shows what it's doing: listening, in a
   call, sleeping (mic off), typing mode or offline.
