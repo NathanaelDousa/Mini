@@ -15,6 +15,12 @@ shows the latest few.
   and a button to the right System Settings page), claps with a sensitivity pick, the wake word, a
   voice picker with Listen, and your name.
 
+**Listening and the web**
+- Music in Spotify or Apple Music fades down while Mini listens and talks, and back up after.
+- Said "hey mini" a bit too softly? Saying it again right away now wakes Mini.
+- "Open YouTube", "search YouTube for lofi music", "google cheap flights", also after "open the
+  browser and…": opens the page in your browser.
+
 **Mini.app**
 - Mini.app has the Mini logo as its icon (in Finder, System Settings and Login Items).
 - "Check again" in Health sees an Accessibility permission you just turned on, without restarting Mini.

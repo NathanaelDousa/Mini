@@ -743,7 +743,7 @@ class Assistant:
                 while not self.paused or self.ptt.is_set():
                     block = q.get()
                     if self.ptt.is_set():               # push to talk: works in a call and when paused too
-                        self.safely(self.push_to_talk, [bytes(block)])
+                        self.safely(self.music_low, self.push_to_talk, [bytes(block)])
                         self.last_active = time.time()
                         with q.mutex:
                             q.queue.clear()
@@ -777,7 +777,7 @@ class Assistant:
                         print(f"🗣  {self.wake_phrase}!")
                         self.mac.wake_display()
                         self.unmute_after_goodnight()
-                        self.safely(self.voice_command, audio, self.voice.said_more(result))
+                        self.safely(self.music_low, self.voice_command, audio, self.voice.said_more(result))
                     elif not action:
                         continue
                     else:
@@ -792,11 +792,11 @@ class Assistant:
                                 with q.mutex:
                                     q.queue.clear()
                                 if text := self.hear([]):
-                                    self.safely(self.handle_and_follow_up, text)
+                                    self.safely(self.music_low, self.handle_and_follow_up, text)
                                 else:
                                     self.talk = None
                             elif action == "listen":
-                                self.safely(self.voice_command, [])
+                                self.safely(self.music_low, self.voice_command, [])
                             elif action != "wake":
                                 self.safely(self.handle, action)
                     self.last_active = time.time()
@@ -852,6 +852,14 @@ class Assistant:
     def replies(self) -> list[str]:
         owner = self.cfg["assistant"].get("owner") or "sir"
         return [r.replace("{owner}", owner) for r in self.cfg["assistant"].get("replies", ["Yes?"])]
+
+    def music_low(self, fn: Callable, *args) -> None:
+        """Run fn (listening and answering) with the music turned down, then back up."""
+        self.mac.duck()
+        try:
+            fn(*args)
+        finally:
+            self.mac.unduck()
 
     def voice_command(self, audio: list[bytes], said_more: bool = False) -> None:
         """Stage 2. `audio` is what the wake recognizer heard so far (empty after a clap).

@@ -26,6 +26,31 @@ QUIT_APPS_JS = (f'function run(argv) {{ const want = new Set(argv.map(n => n.toL
                 f'{_REGULAR_APPS}.forEach(a => {{ if (want.has({_APP_NAME}.toLowerCase())) a.terminate; }}); }}')
 
 
+# Music down to a quarter of its volume in 6 steps (~0.25 s), only in a player that is playing.
+# Back up only if you didn't change the volume yourself meanwhile.
+DUCK = "\n".join(f'''if application "{app}" is running then
+  tell application "{app}"
+    if player state is playing then
+      set v to sound volume
+      set out to out & "{app}=" & v & ","
+      repeat with i from 1 to 6
+        set sound volume to (v - (v * 0.75 * i / 6)) as integer
+        delay 0.04
+      end repeat
+    end if
+  end tell
+end if''' for app in ("Spotify", "Music"))
+DUCK = 'set out to ""\n' + DUCK + "\nreturn out"
+UNDUCK = '''tell application "APP"
+  set v to sound volume
+  if v > (LEVEL * 0.25 + 3) then return
+  repeat with i from 1 to 8
+    set sound volume to (v + (LEVEL - v) * i / 8) as integer
+    delay 0.05
+  end repeat
+end tell'''
+
+
 class Mac:
     def __init__(self, voice: str = "Daniel", dry_run: bool = not IS_MAC, rate: int = 0, voices=()):
         self.voice = voice           # the macOS voice: only a backup if the voices below fail
@@ -35,6 +60,8 @@ class Mac:
         self.dry_run = dry_run
         self.hush = threading.Event()    # set: stop talking now (you cut in with "stop" or "hey mini")
         self.on_sound = lambda: None     # called as each sound starts playing (main.py times replies)
+        self.ducked: threading.Thread | None = None   # lowering the music (see duck)
+        self.duck_levels: dict[str, str] = {}          # what it was: {"Spotify": "70"}
 
     def _run(self, *cmd: str, wait: bool = True) -> None:
         if self.dry_run:
@@ -176,6 +203,30 @@ class Mac:
             print("  [dry-run]", command)
         else:
             subprocess.Popen(command, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def duck(self) -> None:
+        """Fade Spotify and Apple Music down (not off) while Mini listens and talks, so you're heard
+        and Mini is understood. In the background: it mustn't delay the reply. Mini's own voice and
+        other sounds keep their volume. unduck() fades back up."""
+        if self.dry_run or self.ducked:
+            return
+        levels = {}
+        def fade():
+            out = subprocess.run(["osascript", "-e", DUCK], capture_output=True, text=True, timeout=5)
+            levels.update(p.split("=") for p in out.stdout.strip().split(",") if "=" in p)   # {"Spotify": "70"}
+        self.ducked = threading.Thread(target=fade, daemon=True)
+        self.duck_levels = levels
+        self.ducked.start()
+
+    def unduck(self) -> None:
+        if not self.ducked:
+            return
+        self.ducked.join(6)
+        self.ducked = None
+        for app, level in self.duck_levels.items():
+            if app in ("Spotify", "Music") and level.isdigit():
+                subprocess.Popen(["osascript", "-e", UNDUCK.replace("APP", app).replace("LEVEL", level)],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def open_path(self, path: str | Path) -> None:
         self._run("open", str(path))

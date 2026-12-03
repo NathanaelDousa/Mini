@@ -60,7 +60,12 @@ def lookalikes(wake: str) -> list[str]:
     return [f"hi {rest}", f"a {rest}", "hey man"] if first == "hey" and rest else []
 
 
+# A wake phrase heard less surely than min_conf, but this sure, twice within NEAR_MISS_SECONDS: it wakes.
+NEAR_MISS, NEAR_MISS_SECONDS = 0.7, 6
+
+
 class Voice:
+    near_miss = 0.0                   # when a wake phrase last scored between NEAR_MISS and min_conf
     # How sure the recognizer must be of each wake word (0-1). Real "hey mini" scores 1.0; look-alikes
     # in normal talk ("they mean", "hey, me neither") often score lower. Measured: 0.9 drops ~40% of
     # false wakes and no real ones. [wake] min_confidence changes it.
@@ -158,9 +163,15 @@ class Voice:
         wake = self.wake_phrase.split()
         for i in range(len(words) - len(wake) + 1):
             if words[i:i + len(wake)] == wake:
-                if all(w.get("conf", 1) >= self.min_conf for w in result["result"][i:i + len(wake)]):
+                conf = min(w.get("conf", 1) for w in result["result"][i:i + len(wake)])
+                # Said again right after a near miss (a bit far away, music on): that's someone calling.
+                again = conf >= NEAR_MISS and time.time() - self.near_miss < NEAR_MISS_SECONDS
+                if conf >= self.min_conf or again:
+                    self.near_miss = 0
                     return result["result"][i]["start"]
-                print(f"  (wake phrase ignored: only {min(w.get('conf', 1) for w in result['result'][i:i + len(wake)]):.2f} sure)")
+                if conf >= NEAR_MISS:
+                    self.near_miss = time.time()
+                print(f"  (wake phrase ignored: only {conf:.2f} sure{'; say it again to wake me' if conf >= NEAR_MISS else ''})")
         return None
 
     def said_more(self, result: dict) -> bool:

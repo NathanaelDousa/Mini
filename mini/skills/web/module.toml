@@ -1,0 +1,5 @@
+name = "web"
+label = "Web"
+about = "“Open YouTube”, “search YouTube for…”, “google…”: in your browser"
+default = true
+online = true

@@ -135,4 +135,26 @@ wa.mac.lock, wa.mac.display_sleep = lambda: locked.append("lock"), lambda: locke
 wa.handle("lock the screen"); wa.handle("go to sleep")
 check("screen: lock and sleep", (locked, wsaid), (["lock", "sleep"], ["Screen off."]))
 
+# ── music down while Mini listens ──
+calls = []
+da = Assistant(load_config(), dry_run=True)
+da.mac.duck, da.mac.unduck = (lambda: calls.append("down")), (lambda: calls.append("up"))
+def boom():
+    calls.append("run")
+    raise RuntimeError("a command failed")
+try:
+    da.music_low(boom)
+except RuntimeError:
+    pass
+check("music: turned down while listening, and back up even when a command fails", calls, ["down", "run", "up"])
+# ── "hey mini" a bit too quietly, then again: wakes ──
+from mini.voice import Voice
+v = Voice.__new__(Voice)
+v.wake_phrase, v.min_conf, v.near_miss = "hey mini", 0.9, 0.0
+said = lambda conf: {"result": [{"word": "hey", "conf": conf, "start": 1.0}, {"word": "mini", "conf": conf, "start": 1.2}]}
+check("wake: a near miss alone doesn't wake", v.wake_start(said(0.87)), None)
+check("wake: said again right after a near miss, it does", v.wake_start(said(0.82)), 1.0)
+check("wake: a mumble far below doesn't count as a near miss", (v.wake_start(said(0.5)), v.wake_start(said(0.8))), (None, None))
+v.near_miss = time.time() - 30
+check("wake: a near miss long ago doesn't help", v.wake_start(said(0.8)), None)
 finish()
