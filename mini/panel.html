@@ -225,6 +225,8 @@
   .soft:hover { background: var(--ink); color: #fff; }
   .msg { font-size: 14px; color: var(--muted); }
   .msg.bad { color: var(--amber); }
+  .missing { color: var(--amber); font-size: 12px; text-align: left; }
+  .missing button { color: inherit; text-decoration: underline; font-size: 12px; }
   .seg { display: inline-flex; background: var(--page); border-radius: 999px; padding: 4px; }
   .seg button { padding: 8px 16px; border-radius: 999px; font-size: 14px; }
   .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
@@ -542,13 +544,21 @@
 
 <dialog id="setup" aria-labelledby="setupTitle">
   <h2 id="setupTitle">Set up Mini</h2>
-  <div class="step" data-step="1"><p>Say something. The bar should move when you talk.</p>
+  <div class="step" data-step="1"><p>Mini needs the microphone, and permission to control apps. Allow them for “Mini” when macOS asks.</p>
+    <div id="suPerms" class="checks"><div class="msg">Checking…</div></div>
+    <button type="button" class="soft" id="suPermTest">Test again</button></div>
+  <div class="step" data-step="2" hidden><p>Say something. The bar should move when you talk.</p>
     <div class="meter"><i id="suLevel"></i></div><p class="msg" id="suMic"></p></div>
-  <div class="step" data-step="2" hidden><p>Clap twice, then talk a bit. Claps should count, talking shouldn't.</p>
-    <div class="meter"><i id="suClap"></i><b id="suThreshold"></b></div><p class="msg" id="suClapNote">No loud sound yet.</p></div>
-  <div class="step" data-step="3" hidden><p>Say “<span id="suWake">hey mini</span>” a few times, as you normally would.</p>
+  <div class="step" data-step="3" hidden><p>Clap twice, then talk a bit. Claps should count, talking shouldn't.</p>
+    <div class="meter"><i id="suClap"></i><b id="suThreshold"></b></div><p class="msg" id="suClapNote">No loud sound yet.</p>
+    <label class="field"><span>How loud a clap must be</span><select id="suClapSens">
+      <option value="0.2">Soft claps count</option><option value="0.3">Normal</option><option value="0.45">Only loud claps</option></select></label></div>
+  <div class="step" data-step="4" hidden><p>Say “<span id="suWake">hey mini</span>” a few times, as you normally would.</p>
     <div class="meter"><i id="suConf"></i><b id="suMin"></b></div><p class="msg" id="suWakeNote">Not heard yet.</p></div>
-  <div class="step" data-step="4" hidden><p>What's your name? Mini uses it to greet you.</p>
+  <div class="step" data-step="5" hidden><p>Pick a voice.</p>
+    <div class="inline"><select id="suVoice" aria-label="Voice"></select><button type="button" class="soft" id="suListen">Listen</button></div>
+    <p class="msg" id="suVoiceNote"></p></div>
+  <div class="step" data-step="6" hidden><p>What's your name? Mini uses it to greet you.</p>
     <label class="field"><span>Your name</span><input id="suName" maxlength="40" placeholder="Your first name"></label></div>
   <div class="buttons"><button type="button" class="ghost" id="suBack">Close</button><button type="button" class="cta" id="suNext">Next</button></div>
 </dialog>
@@ -703,11 +713,13 @@
       const val = n ? `${n}<span class="fade"> app${n === 1 ? "" : "s"}</span>`
         : k ? `${k}<span class="fade"> shortcut${k === 1 ? "" : "s"}</span>` : `1<span class="fade"> script</span>`;
       const picked = view === "modes" && c.name === editing ? ' aria-current="true"' : "";
+      const gone = conf?.commands[c.name]?.missing || [];    // apps this Mac doesn't have: skipped when it runs
+      const badge = gone.length ? `<div class="missing">${esc(gone.join(", "))} not installed · <button type="button" data-drop="${esc(c.name)}">Remove</button></div>` : "";
       return `<div class="tile"${picked}><button class="tile-run" data-run="${esc(c.name)}" title="Run ${esc(c.name)} mode">
         <div class="head"><h3>${esc(cap(c.name))} mode</h3><span style="width:30px"></span></div>
         <div><div class="val">${val}</div><small>${esc([...c.open, ...(c.shortcuts || [])].join(", ") || c.say || "Runs your command")}</small></div></button>
         <a class="edit" style="position:absolute;top:14px;right:14px;margin:0" href="#modes/${encodeURIComponent(c.name)}"
-           aria-label="Edit ${esc(c.name)} mode">${icon("edit")}</a></div>`;
+           aria-label="Edit ${esc(c.name)} mode">${icon("edit")}</a>${badge}</div>`;
     }).join("") + `<a class="tile new" href="#modes/new">${icon("plus")}New mode</a>` + (s.disk_free_gb == null ? "" : `
       <div class="tile extra"><div class="head"><h3>Disk</h3>${icon("disk")}</div>
         <div><div class="val">${whole}<span class="fade">.${dec} GB</span></div><small>free right now</small></div></div>`) + `
@@ -777,6 +789,8 @@
 
   // events
   document.addEventListener("click", e => {
+    const d = e.target.closest("[data-drop]");
+    if (d) return dropMissing(d.dataset.drop, d.parentElement);
     const f = e.target.closest("[data-fix], [data-forget]");
     if (f?.dataset.fix !== undefined) return openFix(f);
     if (f) return post("/corrections", { heard: f.dataset.forget, meant: "" });
@@ -878,7 +892,7 @@
   }
 
   // ── modes ──
-  let editing = null, apps = [], shorts = [], screens = {};
+  let editing = null, apps = [], shorts = [], screens = {}, editingMissing = [];
   function openMode(name) {
     if (!conf) { $("mMsg").textContent = "Mini isn't running, so modes can't be changed."; return; }
     const names = Object.keys(conf.commands);
@@ -892,6 +906,7 @@
     $("mRun").hidden = !c.run;
     $("mDelete").hidden = !editing;
     $("mMsg").textContent = "";
+    editingMissing = c.missing || [];
     apps = [...c.open]; shorts = [...(c.shortcuts || [])]; screens = { ...(c.screens || {}) };
     $("appList").innerHTML = [...conf.options.apps, ...conf.options.shortcuts].map(a => `<option value="${esc(a)}">`).join("");
     chips(); sayHint();
@@ -899,7 +914,7 @@
   }
   function chips() {
     const chip = (label, key, name) =>
-      `<span class="chip">${label}${key[0] === "a" ? pick(name) : ""}<button type="button" data-rm="${key}" aria-label="Remove ${esc(name)}">${icon("x")}</button></span>`;
+      `<span class="chip">${label}${key[0] === "a" && editingMissing.includes(name) ? ' <small class="msg bad">not installed</small>' : ""}${key[0] === "a" ? pick(name) : ""}<button type="button" data-rm="${key}" aria-label="Remove ${esc(name)}">${icon("x")}</button></span>`;
     $("mApps").innerHTML = [...apps.map((a, i) => chip(esc(a), `a${i}`, a)),
                             ...shorts.map((s, i) => chip(`<small>Shortcut</small>&nbsp;${esc(s)}`, `s${i}`, s))].join("") ||
       '<span class="msg">Nothing yet.</span>';
@@ -947,6 +962,12 @@
     history.replaceState(null, "", `#modes/${encodeURIComponent(name)}`);
     save({ commands: cmds }, $("mMsg"));
   };
+  function dropMissing(name, msgEl) {          // one click: save the mode without the apps that aren't installed
+    const cmds = plain(conf.commands), c = cmds[name], gone = conf.commands[name].missing;
+    c.open = c.open.filter(a => !gone.includes(a));
+    gone.forEach(a => delete c.screens[a]);
+    save({ commands: cmds }, msgEl);
+  }
   $("mDelete").onclick = () => {
     if (!editing || !confirm(`Delete ${editing} mode?`)) return;
     const cmds = plain(conf.commands);
@@ -1299,16 +1320,47 @@
   $("memAdd").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("memSave").click(); } };
   $("memList").onclick = e => { const b = e.target.closest("[data-forget-fact]"); if (b) memory({ forget: b.dataset.forgetFact }); };
 
-  // ── setup: mic level, clap meter, wake word test, your name ──
+  // ── setup: permissions, mic level, clap meter, wake word test, voice, your name ──
   let step = 1, live = null;
-  const pct = x => `${Math.min(100, Math.round(x * 100))}%`;
+  const LAST = 6, pct = x => `${Math.min(100, Math.round(x * 100))}%`;
   function showStep(n) {
     step = n;
     document.querySelectorAll("#setup .step").forEach(el => el.hidden = +el.dataset.step !== n);
     $("suBack").textContent = n === 1 ? "Close" : "Back";
-    $("suNext").textContent = n === 4 ? "Finish" : "Next";
-    if (n === 4) $("suName").value = state?.owner || "";
+    $("suNext").textContent = n === LAST ? "Finish" : "Next";
+    if (n === 1) permissions();
+    if (n === LAST) $("suName").value = state?.owner || "";
   }
+  // The microphone and automation checks from /health; checking System Events makes macOS ask once.
+  async function permissions() {
+    let checks;
+    try { checks = (await (await fetch("/health", { headers })).json()).checks; }
+    catch { $("suPerms").innerHTML = '<div class="msg">Mini isn\'t running.</div>'; return; }
+    checks = checks.filter(c => c.name === "Microphone" || c.name.startsWith("Automation"));
+    $("suPerms").innerHTML = checks.map((c, i) => `<div class="check"><span class="dot ${c.ok ? "ok" : c.ok === false ? "bad" : ""}"></span>
+      <div><b>${esc(c.name)}</b><small>${esc(c.ok ? c.detail : c.detail + (c.fix ? " · " + c.fix : ""))}</small></div>
+      ${c.open && !c.ok ? `<button type="button" class="soft" data-perm="${i}">Open settings</button>` : ""}</div>`).join("");
+    $("suPerms").onclick = e => {
+      const b = e.target.closest("[data-perm]");
+      if (b) fetch("/open", { method: "POST", headers, body: JSON.stringify({ url: checks[b.dataset.perm].open }) });
+    };
+  }
+  $("suPermTest").onclick = permissions;
+  function voicePicker() {          // the installed voices: Kokoro's, then Piper; the macOS voice is the backup
+    const v = conf?.options.voices || {}, picked = `${conf?.values.assistant.tts}:${conf?.values.assistant.kokoro_voice || "af_heart"}`;
+    const list = [...Object.entries(v.kokoro || {}).map(([k, label]) => [`kokoro:${k}`, `Kokoro · ${label}`]),
+                  ...("piper" in v ? [["piper:", "Piper"]] : [])];
+    $("suVoice").innerHTML = list.map(([val, label]) => `<option value="${esc(val)}">${esc(label)}</option>`).join("");
+    $("suVoice").value = list.some(([val]) => val === picked) ? picked : list[0]?.[0] ?? "";
+    $("suListen").disabled = !list.length;
+    $("suVoiceNote").textContent = list.length ? "" : "Only the macOS voice is installed. Add Kokoro with the installer.";
+  }
+  $("suListen").onclick = async () => {
+    const [tts, voice] = $("suVoice").value.split(":"), b = $("suListen");
+    b.disabled = true; b.textContent = "Playing…";
+    await fetch("/preview", { method: "POST", headers, body: JSON.stringify({ tts, voice }) }).catch(() => {});
+    b.disabled = false; b.textContent = "Listen";
+  };
   async function poll() {
     if (!$("setup").open) return clearInterval(live);
     let l;
@@ -1332,13 +1384,26 @@
     }
   }
   $("setup").addEventListener("close", () => localStorage.miniSetupDone = "1");   // offered once
-  $("setupOpen").onclick = () => { showStep(1); $("setup").showModal(); live = setInterval(poll, 250); };
+  $("setupOpen").onclick = async () => {
+    if (!conf) await loadSettings();
+    $("suClapSens").value = String(conf?.values.clap.threshold ?? 0.3);
+    voicePicker();
+    showStep(1); $("setup").showModal(); live = setInterval(poll, 250);
+  };
   $("suBack").onclick = () => step === 1 ? $("setup").close() : showStep(step - 1);
   $("suNext").onclick = async () => {
-    if (step < 4) return showStep(step + 1);
+    if (step < LAST) return showStep(step + 1);
     $("setup").close();
-    const name = $("suName").value.trim();
-    if (name !== (state?.owner || "")) save({ settings: { assistant: { owner: name } } }, $("sMsg"));
+    // Save only what changed: a save restarts Mini.
+    const a = conf?.values.assistant || {}, assistant = {}, changes = {};
+    const name = $("suName").value.trim(), [tts, voice] = $("suVoice").value.split(":");
+    if (name !== (state?.owner || "")) assistant.owner = name;
+    if (tts && tts !== a.tts) assistant.tts = tts;
+    if (tts === "kokoro" && voice !== (a.kokoro_voice || "af_heart")) assistant.kokoro_voice = voice;
+    if (Object.keys(assistant).length) changes.assistant = assistant;
+    const clap = +$("suClapSens").value;
+    if (conf && clap !== (conf.values.clap.threshold ?? 0.3)) changes.clap = { threshold: clap };
+    if (Object.keys(changes).length) save({ settings: changes }, $("sMsg"));
   };
 
   renderChart(Array(96).fill(0));

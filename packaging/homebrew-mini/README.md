@@ -5,8 +5,9 @@ This folder is the whole tap repo, ready to copy. Once it's published, anyone ca
     brew tap nathanaeldousa/mini
     brew trust --formula nathanaeldousa/mini/mini
     brew install mini
-    mini-setup
-    mini
+    mini-setup          (features and downloads, then Mini.app starts and the dashboard opens)
+
+`brew trust` is needed once: Homebrew only installs formulas from third-party taps you trust.
 
 ## Publish it (the owner does this, once)
 
@@ -36,21 +37,25 @@ This folder is the whole tap repo, ready to copy. Once it's published, anyone ca
 
 Tag `vX.Y.Z`, then in the tap change `url` to the new tag, put the new sha256 (step 2), commit, push.
 Users get it with `brew upgrade mini`, then run `mini-setup` again (new Python packages, new models).
+Mini.app keeps running the new code (it points at `opt/mini/libexec`, which stays the same), and it's only
+rebuilt when `ui/MiniMenu.swift` changed, so the microphone and automation permissions stay.
 
 ## Where things are
 
 - Code: `$(brew --prefix)/opt/mini/libexec` (replaced by every upgrade; marked by a `.homebrew` file).
 - Your data: `~/Library/Application Support/Mini`: the venv, models, `config.local.toml`, `state.json`,
-  `memory.json`, `reminders.json`, the built helpers (`bin/`) and `Mini.app`. Upgrades don't touch it.
+  `memory.json`, `reminders.json`, the built helpers (`bin/`) and `mini.log`. Upgrades don't touch it.
   `MINI_DATA=/some/folder` puts it somewhere else. A git checkout keeps everything in its own folder, as before.
 - Moving from a git checkout: `mini-setup --from ~/path/to/Mini` copies its settings, state, memory, reminders and
   models (only what isn't there yet; nothing is moved or deleted).
 
-## The menu bar app
+## Mini.app
 
-`mini-setup --ui` builds `Mini.app` into the data folder (it's built on your Mac, ad-hoc signed, so no cask or
-notarized download is needed). Open it with `open ~/Library/Application\ Support/Mini/Mini.app`; to start it at
-login, add it under System Settings > General > Login Items. Start Mini itself at login with `brew services start mini`.
+`mini-setup` builds `~/Applications/Mini.app` (on your Mac, ad-hoc signed, so no cask or notarized download is
+needed), registers it as a login item and opens it. The app runs Mini as its child process, so macOS asks for the
+microphone and automation for "Mini". `mini-setup --no-autostart` skips the login item; `--terminal` skips the app
+(then start Mini with `mini`). This replaces `brew services`: the formula has no service any more, and
+`mini-setup` removes an old `brew services` entry so Mini doesn't run twice.
 
 A cask would only make sense with a signed, notarized `Mini.app` in each GitHub release; not worth it for now.
 

@@ -55,7 +55,11 @@ def load_config() -> dict:
     local = DATA / "config.local.toml"
     if local.exists():
         with open(local, "rb") as f:
-            settings.merge(cfg, tomllib.load(f))
+            own = tomllib.load(f)
+        settings.merge(cfg, own)
+        cfg["default_modes"] = "commands" not in own   # no modes of your own saved yet
+    else:
+        cfg["default_modes"] = True
     return cfg
 
 
@@ -67,6 +71,9 @@ class Assistant:
         self.mac = Mac(a["voice"], dry, a.get("rate", 0), [] if dry else self.voices())
         self.apps = AppIndex.from_system(cfg.get("aliases", {}))
         self.commands = cfg.get("commands", {})
+        if cfg.get("default_modes"):             # the example modes only open apps this Mac has (no Docker)
+            for c in self.commands.values():
+                c["open"] = [a for a in c.get("open", []) if self.apps.resolve(a)]
         self.corrections = {normalize(k): v for k, v in cfg.get("corrections", {}).items()}
         self.ptt = threading.Event()             # the push-to-talk shortcut is held down
         self.last_app = ""                       # for "close it": the last app opened or closed
@@ -261,7 +268,8 @@ class Assistant:
             "labels": {f: [label, switch] for f, (label, switch, _, _) in HELP.items()},
             "commands": {n: {"say": m.get("say", ""), "open": m.get("open", []), "phrases": m.get("phrases", []),
                              "shortcuts": m.get("shortcuts", []), "screens": m.get("screens", {}),
-                             "run": bool(m.get("run"))} for n, m in self.commands.items()},
+                             "run": bool(m.get("run")),
+                             "missing": [a for a in m.get("open", []) if not self.apps.resolve(a)]} for n, m in self.commands.items()},
             # The installed providers: key saved, or for Ollama: is it running (no key needed).
             "keys": {p: ai.ready(p) for p in settings.PROVIDERS},
             "options": {"apps": self.apps.apps, "shortcuts": self.shortcuts, "mics": mics(),
@@ -463,6 +471,10 @@ class Assistant:
                 self.say(c["say"])
             placed = {}                            # {"Adobe Photoshop 2026": 1}: its window goes to screen 1
             running, opened = m.running_apps() if c.get("open") else [], []
+            missing = [n for n in c.get("open", []) if not self.apps.resolve(n)]
+            if missing:
+                print(f"⚠️  {intent.target} mode: not installed, skipped: {', '.join(missing)}")
+                self.say(" and ".join(missing) + (" isn't" if len(missing) == 1 else " aren't") + " installed.")
             for name in c.get("open", []):
                 app = self.apps.resolve(name)
                 if app:
@@ -775,9 +787,15 @@ class Assistant:
                         else:
                             self.mac.wake_display()
                             self.unmute_after_goodnight()
-                            for sk in self.skills_on("woken"):    # welcome
-                                sk.woken(self)
-                            if action == "listen":
+                            asked = [sk.woken(self) for sk in self.skills_on("woken")]    # welcome
+                            if any(asked) and action != "listen":       # "How are you?": hear the answer
+                                with q.mutex:
+                                    q.queue.clear()
+                                if text := self.hear([]):
+                                    self.safely(self.handle_and_follow_up, text)
+                                else:
+                                    self.talk = None
+                            elif action == "listen":
                                 self.safely(self.voice_command, [])
                             elif action != "wake":
                                 self.safely(self.handle, action)

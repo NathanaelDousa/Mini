@@ -1,9 +1,13 @@
-// Mini menu bar icon: a tiny native app that talks to Mini over its local HTTP
-// endpoint (mini/server.py). It has no logic of its own: Mini does the work.
-// Built by ./install.sh (choose the UI) with: xcrun swiftc -O ui/MiniMenu.swift
+// Mini.app: the menu bar icon, and the host of Mini itself. It starts the Python backend (run.sh)
+// as its child and restarts it if it stops, so macOS asks for the microphone, automation and
+// reminders for "Mini" (not Terminal). It talks to Mini over its local HTTP endpoint (mini/server.py).
+// Built by ./ui/build.sh into ~/Applications/Mini.app.
+//   Mini --login on|off   start Mini at login (a login item), or not (used by ./autostart.sh)
 
 import AppKit
+import AVFoundation
 import Carbon
+import ServiceManagement
 
 let env = ProcessInfo.processInfo.environment
 let base = URL(string: env["MINI_URL"] ?? "http://127.0.0.1:8765")!
@@ -11,6 +15,8 @@ let token = env["MINI_TOKEN"] ?? ""
 // Written into Info.plist by install.sh, so "Start Mini" knows where run.sh is.
 let miniDir = Bundle.main.object(forInfoDictionaryKey: "MiniDir") as? String ?? ""
 let brewInstall = FileManager.default.fileExists(atPath: miniDir + "/.homebrew")
+// Where mini.log goes: next to your settings (run.sh picks the same folder).
+let dataDir = env["MINI_DATA"] ?? (brewInstall ? NSHomeDirectory() + "/Library/Application Support/Mini" : miniDir)
 
 // Push to talk: a shortcut like "option+m" -> (key code, Carbon modifiers, "⌥M"). Carbon hot keys
 // report both press and release and need no permission (unlike watching every key press).
@@ -48,8 +54,15 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var hotKey: EventHotKeyRef?
     var shortcut = ""                   // the push-to-talk setting we registered ("option+m")
     var shortcutNote = ""               // for the menu: "Hold ⌥M to talk" or what went wrong
+    var backend: Process?               // Mini itself (run.sh), started by us
+    var restarts = 0                    // in a row without Mini answering: waits longer each time
+    var quitting = false
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        // Ask for the microphone as "Mini" first (once; later it answers right away), then start Mini.
+        AVCaptureDevice.requestAccess(for: .audio) { _ in
+            DispatchQueue.main.async { self.startBackend() }
+        }
         menu.delegate = self
         item.menu = menu
         refresh()
@@ -65,6 +78,60 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // What Mini is doing right now (a tiny reply), so the icon shows when you can just talk.
         live = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.refreshState() }
         live?.tolerance = 0.2
+    }
+
+    // MARK: running Mini
+
+    func startBackend() {
+        guard backend == nil, !quitting, !miniDir.isEmpty else { return }
+        // Any answer (even "bad token") means Mini already runs, e.g. ./run.sh in a terminal:
+        // don't start a second one on the same mic.
+        URLSession.shared.dataTask(with: URLRequest(url: base.appendingPathComponent("status"), timeoutInterval: 2)) { _, response, _ in
+            DispatchQueue.main.async { if response == nil { self.spawnBackend() } }
+        }.resume()
+    }
+
+    func spawnBackend() {
+        guard backend == nil, !quitting else { return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: miniDir + "/run.sh")
+        p.currentDirectoryURL = URL(fileURLWithPath: miniDir)
+        p.environment = env.merging([
+            "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",   // apps get a bare PATH
+            "MINI_LOGIN": SMAppService.mainApp.status == .enabled ? "on" : "off",       // for the panel's health check
+        ]) { _, ours in ours }
+        let logPath = dataDir + "/mini.log"
+        try? FileManager.default.createDirectory(atPath: dataDir, withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: logPath) { FileManager.default.createFile(atPath: logPath, contents: nil) }
+        if let log = FileHandle(forWritingAtPath: logPath) {
+            log.seekToEndOfFile()
+            p.standardOutput = log
+            p.standardError = log
+        }
+        p.terminationHandler = { _ in DispatchQueue.main.async { self.backendStopped() } }
+        do {
+            try p.run()
+            self.backend = p
+        } catch {
+            NSLog("Mini: couldn't start \(miniDir)/run.sh: \(error)")
+        }
+    }
+
+    func backendStopped() {
+        backend = nil
+        guard !quitting else { return }
+        restarts += 1                   // a crash loop backs off: 2 s, 4 s, … up to a minute
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(60, 2 * Double(restarts))) { [weak self] in
+            self?.startBackend()
+        }
+    }
+
+    func applicationWillTerminate(_ note: Notification) {
+        quitting = true
+        if let p = backend, p.isRunning {
+            p.terminate()
+            p.waitUntilExit()
+        }
     }
 
     // MARK: talking to Mini
@@ -87,6 +154,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func refresh() {
         request("status") { [weak self] json in
             self?.status = json
+            if json != nil { self?.restarts = 0 }
             self?.updateIcon()
             if let s = json?["push_to_talk"] as? String { self?.setShortcut(s) }
         }
@@ -143,7 +211,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add("Mini isn't running", nil)
             add("Start Mini", #selector(startMini))
             menu.addItem(.separator())
-            add("Quit menu bar icon", #selector(quit), key: "q")
+            add("Quit Mini", #selector(quit), key: "q")
             return
         }
         let paused = s["paused"] as? Bool ?? false
@@ -186,7 +254,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         add("Open panel", #selector(openPanel), key: "o")
-        add("Quit menu bar icon", #selector(quit), key: "q")
+        add("Quit Mini", #selector(quit), key: "q")
     }
 
     func add(_ title: String, _ action: Selector?, key: String = "") {
@@ -231,21 +299,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func startMini() {
-        // With autostart on, ask launchd to (re)start it; otherwise run it ourselves.
-        let plist = NSString("~/Library/LaunchAgents/com.mini-assistant.assistant.plist").expandingTildeInPath
-        let p = Process()
-        if !brewInstall && FileManager.default.fileExists(atPath: plist) {
-            p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-            p.arguments = ["kickstart", "-k", "gui/\(getuid())/com.mini-assistant.assistant"]
-        } else {
-            p.executableURL = URL(fileURLWithPath: "/bin/bash")
-            let dataDir = brewInstall ? Bundle.main.bundleURL.deletingLastPathComponent().path : miniDir
-            if brewInstall {
-                p.environment = env.merging(["MINI_DATA": dataDir]) { _, installed in installed }
-            }
-            p.arguments = ["-c", "cd \"$1\" && exec ./run.sh >> \"$2/mini.log\" 2>&1", "mini", miniDir, dataDir]
-        }
-        try? p.run()
+        restarts = 0
+        startBackend()
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.refresh() }
     }
 
@@ -253,6 +308,26 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.terminate(nil)
     }
 }
+
+// Mini --login on|off: register or remove the login item, then exit (no menu bar icon).
+if let i = CommandLine.arguments.firstIndex(of: "--login"), i + 1 < CommandLine.arguments.count {
+    let on = CommandLine.arguments[i + 1] == "on"
+    do {
+        if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        print(on ? "✅ Mini starts when you log in." : "Mini no longer starts at login.")
+        exit(0)
+    } catch {
+        if !on && SMAppService.mainApp.status != .enabled { exit(0) }      // wasn't on: nothing to undo
+        print("Couldn't change the login item: \(error.localizedDescription). Add Mini in System Settings → General → Login Items.")
+        exit(1)
+    }
+}
+
+// Quit cleanly on `pkill Mini` too (an update): Mini itself stops with us.
+signal(SIGTERM, SIG_IGN)
+let sigterm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+sigterm.setEventHandler { NSApp.terminate(nil) }
+sigterm.resume()
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)      // menu bar only: no Dock icon, no app switcher entry

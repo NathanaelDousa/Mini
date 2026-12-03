@@ -8,6 +8,8 @@
 
 ## What's new
 
+- **Mini is an app:** the installer puts Mini.app in `~/Applications`, starts it at login and opens the dashboard with a setup checklist (microphone, automation, claps, voice). macOS asks for the microphone for “Mini”, not Terminal.
+- **Kokoro is the default voice,** with Piper and then the macOS voice as backups.
 - **Pick your features:** the installer asks which ones you want (news, maps, reminders, voices, AI providers…), and anything you leave out isn't installed.
 - **Choose the AI model:** from a list in **Settings → AI**, or say “Hey Mini, use deepseek pro” or “which AI are you using?”
 - **News you can talk about:** “Hey Mini, what's the latest news”, then “tell me more about the second one”. It uses RSS feeds you pick.
@@ -30,15 +32,14 @@ brew install mini
 ```bash
 mini-setup
 ```
-```bash
-mini
-```
 
-Allow microphone access when macOS asks. When Terminal says **Mini is ready**, try
-**“Hey Mini, what time is it?”**
+`brew trust` is needed once because the tap isn't part of Homebrew itself. `mini-setup` asks which
+features you want, the same as `./install.sh`, then puts Mini.app in `~/Applications`, makes it start at
+login (`--no-autostart` to skip that, `--terminal` for no app) and opens the dashboard. Allow the
+microphone for **Mini** when macOS asks, follow **Set up Mini** in the dashboard, then try
+**“Hey Mini, what time is it?”** Run `mini-setup` again after `brew upgrade mini`.
 
-`mini-setup` asks which features you want, the same as `./install.sh` (add `--ui` for the menu bar app).
-`brew services start mini` starts Mini at login. Your settings, memory, reminders and models live in
+Your settings, memory, reminders and models live in
 `~/Library/Application Support/Mini`, so `brew upgrade mini` keeps them. Coming from a git checkout?
 `mini-setup --from ~/Mini` copies your settings over and leaves the checkout as it is.
 
@@ -62,21 +63,18 @@ into Terminal.
    ```bash
    cd ~/Mini && ./install.sh
    ```
-   This downloads the speech model (~40 MB) and a voice (~100 MB), asking before each download.
-   Choose the menu bar app and the features you want when asked (or upfront:
-   `./install.sh --ui --features reminders,weather,maps,news`; the rest are off, and nothing is asked).
-5. **Start it:**
-   ```bash
-   ./run.sh
-   ```
-   Allow the microphone when macOS asks. When Terminal says **Mini is ready**, say
-   **“Hey Mini, what time is it?”** You can also say **“Hey Mini”**, wait for the reply, then give
-   a command. Clap twice to wake the display. Press **Ctrl+C** to stop.
-6. **Open the panel** at [127.0.0.1:8765](http://127.0.0.1:8765) and follow *Set up and test*
-   (microphone, claps, wake word). **Settings → Health** shows anything still missing, with a
-   button to the right System Settings page.
+   This downloads the speech model (~40 MB) and the Kokoro voice (~115 MB), asking before each
+   download. Choose the features you want when asked (or upfront:
+   `./install.sh --features reminders,weather,maps,news`; the rest are off, and nothing is asked).
+5. **It starts by itself.** The installer puts Mini.app in `~/Applications`, makes it start at login
+   (`--no-autostart` to skip that) and opens the dashboard. Allow the microphone for **Mini** when
+   macOS asks, then follow **Set up Mini** in the dashboard: microphone and automation permissions,
+   claps, the wake word and the voice. Then say **“Hey Mini, what time is it?”** Clap twice to wake
+   the display. **Settings → Health** shows anything still missing, with a button to the right
+   System Settings page.
 
-To start Mini at login: `./autostart.sh on`. To get the newest version later:
+Prefer the terminal? `./install.sh --terminal`, then `./run.sh` (Ctrl+C stops it). To start Mini at
+login, or not: `./autostart.sh on` / `./autostart.sh off`. To get the newest version later:
 
 ```bash
 ./run.sh --update
@@ -90,11 +88,12 @@ To try a command from the terminal with macOS actions simulated:
 
 ### Menu bar and web panel
 
-If you installed the menu bar app, launch it while Mini is running. For Homebrew, run
-`open "$HOME/Library/Application Support/Mini/Mini.app"`. For a manual install, run
-`open Mini.app` from your Mini checkout. The app shows listening status and gives you quick access to microphone pause, modes, reminders, and typed commands.
+Mini.app (`~/Applications/Mini.app`) runs Mini: it starts Mini in the background, restarts it if it
+stops, and stops it when you choose **Quit Mini**. If Mini already runs in a terminal, the app uses that
+one. The icon shows listening status and gives you quick access to microphone pause, modes, reminders,
+and typed commands. Its log is `mini.log` in your Mini folder (Homebrew: `~/Library/Application Support/Mini`).
 
-Open the [local web panel](http://127.0.0.1:8765) while Mini is running. The panel works with either installation option. Use it to run commands, manage modes and reminders, see recent activity, and change settings. To rebuild the menu bar app, run `./ui/build.sh`.
+Open the [local web panel](http://127.0.0.1:8765) while Mini is running. The panel works with either installation option. Use it to run commands, manage modes and reminders, see recent activity, and change settings. To rebuild the app, run `./ui/build.sh` (it's only rebuilt when it changed, so macOS keeps its permissions).
 
 ## Demo
 
@@ -179,13 +178,13 @@ curl -X POST http://127.0.0.1:8765/do \
 
 The server listens on localhost by default. For access from a trusted private network such as Tailscale, configure `[http].host` and `[http].token` and send the token in the `X-Mini-Token` header. Set `http = false` under `[features]` to turn off the HTTP server and panel.
 
-Run `./autostart.sh on` to start Mini at login, including the menu bar app if it’s built. Run `./autostart.sh off` to stop it and remove the login entries. When using autostart, check `mini.log` for startup output.
+Run `./autostart.sh on` to start Mini at login (Mini.app as a login item), and `./autostart.sh off` to stop that. Check `mini.log` for startup output.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| The microphone doesn’t respond | Check **System Settings → Privacy & Security → Microphone**. Run `./run.sh --mics` and select your input under **Settings** or `[listen].device`. |
+| The microphone doesn’t respond | Check **System Settings → Privacy & Security → Microphone** (allow **Mini**, or Terminal if you start it there). Run `./run.sh --mics` and select your input under **Settings** or `[listen].device`. |
 | Claps are missed or ordinary sounds trigger them | Run `./run.sh --calibrate`, then clap, talk, and type. For missed claps, try lowering `threshold` or `min_sharpness`. For false triggers, try raising them or lowering `max_clap_length`. |
 | The display doesn’t wake | Mini needs the Mac itself to be awake to hear a clap. Listening mode keeps the Mac awake through idle periods while allowing the display to sleep. |
 | An app name is misheard | Run `./run.sh --apps` to see which apps Mini found, then add a spoken alias such as `"whats app" = "WhatsApp"` under `[aliases]`. Restart to pick up newly installed apps. |

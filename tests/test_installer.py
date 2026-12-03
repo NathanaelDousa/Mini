@@ -16,7 +16,7 @@ check("installer: --features turns those on and the rest off", (on["news"], on["
       (True, False, True))
 check("installer: weather without maps is off too", on["weather"], False)
 check("installer: voices are listed even when not installed; --features leaves them as they were",
-      (on["piper"], on["kokoro"]), (True, False))
+      (on["piper"], on["kokoro"]), (True, True))   # both on by default
 on = installer.choose(["news"], also=["kokoro"], without=["piper"])
 check("installer: --kokoro and --no-piper", (on["news"], on["kokoro"], on["piper"]), (True, True, False))
 import builtins

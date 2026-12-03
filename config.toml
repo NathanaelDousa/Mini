@@ -5,16 +5,20 @@
 [assistant]
 name = "Mini"
 owner = ""              # your name, for the panel's greeting (put it in config.local.toml)
-# Voice: "piper"  = light: quick, uses no memory between sentences (installed by ./install.sh)
-#        "kokoro" = realistic: sounds most human, but ~300 MB of RAM while talking (freed after
-#                   2 minutes) and about a second before it starts (./install.sh --kokoro)
-#        "auto"   = Piper. If neither works, the macOS voice below is the backup.
-tts = "auto"
+# Voice: "kokoro" = realistic, the default: sounds most human, ~300 MB of RAM while talking (freed
+#                   after 2 minutes) and about a second before it starts (installed by ./install.sh)
+#        "piper"  = light: quick, uses no memory between sentences
+#        "auto"   = Piper. If the voice is missing or fails: Piper, then the macOS voice below.
+tts = "kokoro"
 piper_voice = "models/piper/en_US-lessac-medium.onnx"
 kokoro_voice = "af_heart"   # af_heart, af_bella, af_nicole, am_michael, am_fenrir, bf_emma, bm_george, bm_fable
 voice = "Daniel"            # backup macOS voice
 rate = 0                # speaking speed in words per minute (e.g. 160 = slower), 0 = normal
-greeting = "Welcome back. All systems nominal."
+# When a clap wakes Mini after a while away ([welcome]): one of these, picked at random. With the AI
+# on, Mini then listens for your answer (no "hey mini" needed) and talks on until you're quiet.
+# Without the AI it just says "Welcome back".
+greeting = ["Welcome back, {owner}. How are you doing?", "Hey {owner}, good to see you. How's your day going?",
+            "Welcome back, {owner}. How are you feeling?", "Hi {owner}. How has your day been so far?"]
 not_understood = "Sorry, I did not catch that."
 # What it says when you only say "hey mini" ({owner} = your name, or "sir"). Picked at random.
 replies = ["Yes, {owner}?", "Yes?", "I'm listening.", "What can I do for you?", "At your service.",

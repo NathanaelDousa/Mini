@@ -1,8 +1,10 @@
 #!/bin/bash
 # Mini installer for macOS (Apple Silicon). Run once:
-#   ./install.sh [--terminal | --ui] [--kokoro] [--no-piper] [--claude] [--features news,maps,...] [--yes]
+#   ./install.sh [--terminal | --ui] [--no-autostart] [--no-piper] [--claude] [--features news,maps,...] [--yes]
 # Without --features it asks which features you want (a checklist from mini/skills/*/module.toml).
 # With --features (or --yes, or from a script) it asks nothing, downloads included.
+# With the UI (the default) Mini runs inside Mini.app (~/Applications), which starts at login
+# (unless --no-autostart), and the dashboard opens when it's done.
 set -e
 cd "$(dirname "$0")"
 CODE="$PWD"
@@ -44,21 +46,23 @@ ok_to_download() {
   [[ ! "$answer" =~ ^[nN] ]]
 }
 
-# Terminal only, or with the UI (menu bar icon + web panel)? Asked once, unless a flag says it.
+# Mini.app (menu bar icon, runs Mini, the permissions are Mini's) or terminal only? Asked once, unless a flag says it.
 UI=""
 [[ " $* " == *" --ui "* ]] && UI=yes
 [[ " $* " == *" --terminal "* ]] && UI=no
 if [ -z "$UI" ]; then
-  if [ -t 0 ]; then
+  if [ -t 0 ] && [ -z "$FEATURES" ] && [[ " $* " != *" --yes "* ]]; then
     echo "How do you want to use Mini?"
-    echo "  [u] with a menu bar icon + web panel (~12 MB extra RAM)"
-    echo "  [t] terminal only (lightest)"
+    echo "  [u] as an app: menu bar icon, dashboard, starts at login (~12 MB extra RAM)"
+    echo "  [t] terminal only (lightest: you start it yourself)"
     read -r -p "Choose u or t [u]: " answer
     [[ "$answer" =~ ^[tT] ]] && UI=no || UI=yes
   else
-    UI=no                                  # not interactive (a script): keep it minimal
+    UI=yes
   fi
 fi
+AUTOSTART=on
+[[ " $* " == *" --no-autostart "* ]] && AUTOSTART=off
 
 echo "▶ Checking Python..."
 if ! command -v python3 >/dev/null || ! python3 -c 'import sys; sys.exit(sys.version_info < (3,11))'; then
@@ -119,9 +123,30 @@ while read -r kind a b c d; do
   fi
 done <<< "$plan"
 
+APP="$HOME/Applications/Mini.app"
 if [ "$UI" = yes ]; then
-  echo "▶ Building the menu bar app..."
-  "$CODE/ui/build.sh" || echo "  Couldn't build it (needs: xcode-select --install). Try again later with ./ui/build.sh"
+  echo "▶ Building Mini.app..."
+  if "$CODE/ui/build.sh"; then
+    "$CODE/autostart.sh" "$AUTOSTART" || true
+    echo "▶ Starting Mini (allow the microphone for Mini when macOS asks)..."
+    open "$APP"
+    # Up to 2 minutes: the first start waits for your answer to the microphone question.
+    for _ in $(seq 120); do
+      curl -s -o /dev/null --max-time 1 http://127.0.0.1:8765/ && break
+      sleep 1
+    done
+    if curl -s -o /dev/null --max-time 1 http://127.0.0.1:8765/; then
+      open http://127.0.0.1:8765
+      echo
+      echo "✅ Installed! The dashboard is open: follow “Set up Mini” there."
+      echo "   Mini runs from the menu bar icon$([ "$AUTOSTART" = on ] && echo " and starts when you log in")."
+      exit 0
+    fi
+    echo "  Mini didn't answer yet. Its log: ${MINI_DATA:-$PWD}/mini.log"
+  else
+    UI=no
+    echo "  Couldn't build it (needs: xcode-select --install). Try again later with ./ui/build.sh"
+  fi
 fi
 
 echo
@@ -129,11 +154,9 @@ echo "✅ Installed! Next steps:"
 if [ -f "$CODE/.homebrew" ]; then
   echo "   1. mini --calibrate      (clap, talk and type: shows what counts as a clap)"
   echo "   2. mini                 (allow microphone access when macOS asks)"
-  [ "$UI" = yes ] && printf '      open "%s/Mini.app"\n' "$MINI_DATA"
-  echo "   3. brew services start mini  (start automatically when you log in)"
+  [ "$UI" = yes ] && echo "      or: open ~/Applications/Mini.app"
 else
   echo "   1. ./run.sh --calibrate  (clap, talk and type: shows what counts as a clap)"
   echo "   2. ./run.sh              (allow microphone access when macOS asks)"
-  [ "$UI" = yes ] && echo "      open Mini.app"
-  echo "   3. ./autostart.sh on     (start automatically when you log in)"
+  [ "$UI" = yes ] && echo "      or: open ~/Applications/Mini.app"
 fi

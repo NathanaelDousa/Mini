@@ -3,6 +3,31 @@
 What's new in Mini, newest first, in plain words. The README's [What's new](README.md#whats-new)
 shows the latest few.
 
+## 2026-12-03
+
+**Mini is an app**
+- The installer (and `mini-setup`) puts Mini.app in `~/Applications`, makes it start at login and opens
+  the dashboard when it's done. `--no-autostart` skips the login item, `--terminal` skips the app.
+- Mini.app runs Mini itself and restarts it if it stops, so macOS asks for the microphone and
+  automation for "Mini", not Terminal. It's only rebuilt when it changed, so updates keep those permissions.
+- It replaces `brew services` and the old autostart: those entries are removed so Mini doesn't run twice.
+- **Set up Mini** in the dashboard is a checklist: microphone and automation permissions (with a test
+  and a button to the right System Settings page), claps with a sensitivity pick, the wake word, a
+  voice picker with Listen, and your name.
+
+**Coming back**
+- When a clap wakes Mini after a while away, it asks how you are ("How's your day going?") instead of
+  "All systems nominal", and you can just answer: it talks on with the AI until you're quiet. Without
+  the AI it says "Welcome back".
+
+**Kokoro is the default voice**
+- The installer downloads it by default. If it's missing or fails, Mini uses Piper, then the macOS voice.
+
+**Modes**
+- An app that isn't installed (like Docker) no longer stops you from saving or removing any mode. The
+  dashboard marks it "not installed" with a one-click Remove, and the mode opens the rest and says what's missing.
+- The example modes only include apps your Mac has.
+
 ## 2026-12-02
 
 **Pick your features**

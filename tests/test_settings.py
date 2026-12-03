@@ -31,12 +31,22 @@ modes = settings.check_commands({"chill": {"say": "Relax.", "open": ["Spotify", 
 check("modes: saved (fuzzy app names ok), and an existing `run` is kept", (modes["chill"]["open"], modes["exports"]["run"]),
       (["Spotify", "Adobe Premiere Pro"], "open ~/Movies"))
 for bad, why in [({"x": {"run": "rm -rf ~"}}, "setting `run`"), ({"Bad Name!": {}}, "an unsayable name"),
-                 ({"chill": {"open": ["Not An App"]}}, "an app that isn't installed")]:
+                 ({"chill": {"shortcuts": ["No Such Shortcut"]}}, "a new shortcut that doesn't exist")]:
     try:
         settings.check_commands(bad, {}, apps)
         check(f"modes: refuses {why}", False, True)
     except ValueError:
         check(f"modes: refuses {why}", True, True)
+
+# A mode with an app that isn't installed (Docker) never blocks saving another mode, or removing it.
+saved = {"work": {"say": "Work.", "open": ["Spotify", "Docker"]}, "chill": {"say": "Relax.", "open": ["Spotify"]}}
+edited = {**saved, "chill": {"say": "Relax now.", "open": ["Spotify", "Brave Browser"]}}
+check("modes: saving B works while mode A has a missing app",
+      settings.check_commands(edited, saved, apps)["chill"]["open"], ["Spotify", "Brave Browser"])
+removed = {**saved, "work": {"say": "Work.", "open": ["Spotify"]}}
+check("modes: the missing app can be removed from mode A", settings.check_commands(removed, saved, apps)["work"]["open"], ["Spotify"])
+check("modes: a shortcut already saved isn't checked again",
+      settings.check_commands({"x": {"shortcuts": ["Gone"]}}, {"x": {"shortcuts": ["Gone"]}}, apps)["x"]["shortcuts"], ["Gone"])
 
 with tempfile.TemporaryDirectory() as d:
     local = Path(d) / "config.local.toml"

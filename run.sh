@@ -19,12 +19,11 @@ if [ "$1" = "--update" ]; then
       ./.venv/bin/python -c "from mini import helpers; helpers.build('$name')" || true
     fi
   done
-  if [ -d Mini.app ]; then
-    ./ui/build.sh
-    if pgrep -x Mini >/dev/null; then killall Mini; open Mini.app; fi
-  fi
-  if launchctl list com.mini-assistant.assistant >/dev/null 2>&1; then
-    launchctl kickstart -k "gui/$(id -u)/com.mini-assistant.assistant"
+  APP="$HOME/Applications/Mini.app"
+  if [ -d "$APP" ]; then
+    ./ui/build.sh                         # only rebuilt if it changed (keeps its permissions)
+    pkill -TERM -x Mini && sleep 1        # Mini.app stops the Mini it runs…
+    open "$APP"                           # …and starts the new one
     echo "✅ Updated and restarted."
   else
     echo "✅ Updated. If Mini is running in a terminal, stop it (Ctrl+C) and start it again: ./run.sh"

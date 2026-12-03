@@ -1,7 +1,7 @@
 name = "kokoro"
 label = "Kokoro voice"
-about = "The realistic voice: sounds most human, ~300 MB of memory while talking"
-default = false
+about = "The realistic voice (the default): sounds most human, ~300 MB of memory while talking"
+default = true
 online = false
 pip = ["kokoro-onnx"]
 models = [

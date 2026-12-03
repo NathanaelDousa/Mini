@@ -7,6 +7,7 @@ Run on request only: the Automation check may make macOS ask for permission the 
 from __future__ import annotations
 
 import ctypes
+import os
 import shutil
 import subprocess
 import time
@@ -16,7 +17,6 @@ from . import skills
 
 PRIVACY = "x-apple.systempreferences:com.apple.preference.security?Privacy_"
 from .paths import DATA
-AGENT = Path.home() / "Library/LaunchAgents/com.mini-assistant.assistant.plist"
 
 
 def item(name: str, ok: bool | None, detail: str, fix: str = "", open: str = "") -> dict:
@@ -52,7 +52,7 @@ def checks(a) -> list[dict]:
     silent = listening and time.time() - a.mic_alive > 10   # pure zeros: macOS gives those without permission
     out.append(item("Microphone", None if not listening else not silent,
                     a.mic_name or "not listening (typing mode or paused)",
-                    "Allow the microphone for Terminal (or Mini) in System Settings, then restart Mini.",
+                    "Allow the microphone for Mini (or Terminal, if you start it there) in System Settings, then restart Mini.",
                     PRIVACY + "Microphone"))
     ax = accessibility()
     out.append(item("Accessibility", ax, "menus of the app in front and moving windows" if ax else "not allowed",
@@ -67,15 +67,16 @@ def checks(a) -> list[dict]:
     have = {s.NAME for s in skills.SKILLS if s.voice}
     piper, kok = "piper" in have, "kokoro" in have
     tts = a.cfg["assistant"].get("tts", "auto")
-    out.append(item("Voices", piper or tts not in ("auto", "piper"),
-                    f"Piper {'yes' if piper else 'no'}, Kokoro {'yes' if kok else 'no'}, macOS backup yes",
-                    "Run ./install.sh to add the Piper voice (./install.sh --kokoro for Kokoro)."))
+    out.append(item("Voices", (tts if tts != "auto" else "piper") in have,
+                    f"Kokoro {'yes' if kok else 'no'}, Piper {'yes' if piper else 'no'}, macOS backup yes",
+                    "Run the installer again (./install.sh, or mini-setup) to add the voice you picked."))
     swift = shutil.which("xcrun") is not None and subprocess.run(
         ["xcrun", "--find", "swiftc"], capture_output=True).returncode == 0
     out.append(item("Xcode tools", swift, "for Maps, menus, windows and call detection" if swift else "missing",
                     "In Terminal: xcode-select --install"))
     for s in a.skills_on("health"):
         out += s.health(a)
-    out.append(item("Autostart", AGENT.exists() or None, "starts at login" if AGENT.exists() else "off",
-                    "Optional. In Terminal: ./autostart.sh on"))
+    login = os.environ.get("MINI_LOGIN") == "on"        # set by Mini.app, which runs Mini
+    out.append(item("Autostart", login or None, "starts at login" if login else "off",
+                    "Optional. In Terminal: ./autostart.sh on (Homebrew: mini-setup)"))
     return out

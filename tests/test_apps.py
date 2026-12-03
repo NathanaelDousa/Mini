@@ -126,7 +126,7 @@ wa.say, wa.mac.play, wa.mac.open_app = wsaid.append, lambda *a, **k: None, wopen
 wa.cfg["welcome"] = {"greeting": True, "open_apps": ["spotify"], "idle_minutes": 30}
 wa.last_active = 0
 welcome.woken(wa)
-check("welcome: greets and opens apps after a while away", (wsaid, wopened), ([wa.cfg["assistant"]["greeting"]], ["Spotify"]))
+check("welcome: greets and opens apps after a while away", (len(wsaid), wopened), (1, ["Spotify"]))
 wsaid.clear(); wa.last_active = time.time()
 welcome.woken(wa)
 check("welcome: quiet when you were just here", wsaid, [])

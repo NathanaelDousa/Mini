@@ -96,8 +96,10 @@ def check(changes: dict, rules: dict = EDITABLE, where: str = "") -> dict:
     return out
 
 
-def check_commands(commands: dict, current: dict, is_app, is_shortcut=lambda name: False) -> dict:
-    """The full set of modes from the panel. A mode's existing `run` is kept (it can't be set here)."""
+def check_commands(commands: dict, current: dict, is_app=lambda name: True, is_shortcut=lambda name: False) -> dict:
+    """The full set of modes from the panel. A mode's existing `run` is kept (it can't be set here).
+    An app that isn't installed is kept, never refused: the panel badges it and the mode skips it, so
+    one missing app (Docker) can't block saving or removing anything. Only a newly added shortcut is checked."""
     if not isinstance(commands, dict) or len(commands) > 40:
         raise ValueError("modes: expected up to 40 modes")
     out = {}
@@ -112,10 +114,8 @@ def check_commands(commands: dict, current: dict, is_app, is_shortcut=lambda nam
             if not isinstance(items, list) or len(items) > 20:
                 raise ValueError(f"mode {name}: {key} must be a list (max 20)")
             mode[key] = [_text(i, f"{name}.{key}", 80) for i in items if _text(i, f"{name}.{key}", 80)]
-        unknown = [a for a in mode["open"] if not is_app(a)]   # fuzzy, like voice commands: "Premiere Pro" is fine
-        if unknown:
-            raise ValueError(f"mode {name}: unknown app {unknown[0]!r}")
-        unknown = [s for s in mode["shortcuts"] if not is_shortcut(s)]
+        had = current.get(name, {}).get("shortcuts", [])
+        unknown = [s for s in mode["shortcuts"] if s not in had and not is_shortcut(s)]
         if unknown:
             raise ValueError(f"mode {name}: there's no shortcut called {unknown[0]!r}")
         if not mode["shortcuts"]:
