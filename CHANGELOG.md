@@ -15,6 +15,12 @@ shows the latest few.
   and a button to the right System Settings page), claps with a sensitivity pick, the wake word, a
   voice picker with Listen, and your name.
 
+**Looks**
+- A new logo, and a little Mini next to the greeting that shows what it's doing: listening, in a
+  call, sleeping (mic off), typing mode or offline.
+- A question the AI asks after a long talk ("Want to hear them?") is no longer dropped: your
+  "yes please" gets an answer.
+
 **Uninstall**
 - `mini-uninstall` (Homebrew) or `./uninstall.sh`: stops Mini, removes Mini.app, its login item and its
   permissions, and asks before deleting your data and API keys.
