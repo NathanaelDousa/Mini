@@ -10,6 +10,10 @@ shows the latest few.
 - Faster answers in a conversation: Mini waits a shorter pause before it takes what you said, and after
   an update it no longer rebuilds its speech helper the first time you talk.
 
+**Updates**
+- `mini-setup` after an upgrade restarts Mini, so the new version runs right away and the dashboard
+  opens on it (before, the old one kept running until the next login).
+
 **A faster "hey mini"**
 - Just "hey mini" and a pause: Mini answers about half a second sooner (it no longer waits out the
   speech recognizer's full pause; "hey mini, what time is it" in one go works as before).
