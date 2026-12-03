@@ -13,8 +13,8 @@
 class Mini < Formula
   desc "Offline-first voice and clap assistant for macOS"
   homepage "https://github.com/NathanaelDousa/Mini"
-  url "https://github.com/NathanaelDousa/Mini/archive/refs/tags/v0.2.1.tar.gz"
-  sha256 "87be0507ca35f4fffa948229dd52f3d99dd869b226d6b56fdb3ea0c83dbece3f"
+  url "https://github.com/NathanaelDousa/Mini/archive/refs/tags/v0.2.2.tar.gz"
+  sha256 "ce9792fe846dec9ee16d6c83f8c62ed8f6e4dd4629e1211ebfc5c000e039e154"
   license "MIT"
   head "https://github.com/NathanaelDousa/Mini.git", branch: "main"
 
