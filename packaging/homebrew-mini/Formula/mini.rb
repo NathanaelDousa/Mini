@@ -13,8 +13,8 @@
 class Mini < Formula
   desc "Offline-first voice and clap assistant for macOS"
   homepage "https://github.com/NathanaelDousa/Mini"
-  url "https://github.com/NathanaelDousa/Mini/archive/refs/tags/v0.2.0.tar.gz"
-  sha256 "dd261b0aa24f3ee70091f24bc74a5bb33fd8be1110048b20e2e2fb50a69cb713"
+  url "https://github.com/NathanaelDousa/Mini/archive/refs/tags/v0.2.1.tar.gz"
+  sha256 "87be0507ca35f4fffa948229dd52f3d99dd869b226d6b56fdb3ea0c83dbece3f"
   license "MIT"
   head "https://github.com/NathanaelDousa/Mini.git", branch: "main"
 
@@ -43,6 +43,11 @@ class Mini < Formula
       python3 -m mini.paths migrate "#{HOMEBREW_CELLAR}/mini"/*/libexec "${from[@]}" || exit 1
       exec ./install.sh "$@"
     SH
+    # Stops Mini, removes Mini.app, its login item and permissions; asks about your data and keys; brew uninstall.
+    (bin/"mini-uninstall").write <<~SH
+      #!/bin/bash
+      exec "#{opt_libexec}/uninstall.sh" "$@"
+    SH
   end
 
   def caveats
@@ -57,6 +62,7 @@ class Mini < Formula
         mini-setup --from ~/path/to/Mini
       Your data: ~/Library/Application Support/Mini   Dashboard: http://127.0.0.1:8765
       In a terminal instead: mini
+      Remove it all: mini-uninstall   (asks before deleting your data and API keys)
     EOS
   end
 
@@ -66,6 +72,7 @@ class Mini < Formula
     assert_predicate libexec/"ui/build.sh", :executable?
     assert_predicate bin/"mini", :executable?
     assert_predicate bin/"mini-setup", :executable?
+    assert_predicate bin/"mini-uninstall", :executable?
     ENV.prepend_path "PATH", Formula["python@3.13"].opt_libexec/"bin"
     cd libexec do
       assert_match "Library/Application Support/Mini", shell_output("python3 -m mini.paths")
